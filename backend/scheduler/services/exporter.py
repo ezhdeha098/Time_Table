@@ -1,5 +1,6 @@
-from io import BytesIO
+from io import BytesIO, StringIO
 import pandas as pd
+import csv
 
 from ..models import TimetableSlot, ElectiveSlot
 
@@ -114,3 +115,106 @@ def export_timetable_xlsx() -> bytes:
         teacher_df.to_excel(writer, sheet_name="Teacher_Schedule", index=False)
         
     return bio.getvalue()
+
+
+def export_timetable_synergy_csv() -> bytes:
+    """
+    Export the generated timetable in the cohort CSV format for Synergy re-import.
+    
+    Format: CohortSemester, CourseCode, CourseName, Section, Capacity, Mon, Tue, Wed, Thu, Fri, Sat, CohortRoom
+    - CohortSemester: Semester number
+    - CourseCode: Subject code
+    - CourseName: Subject name
+    - Section: Section name
+    - Capacity: Always set to 50 (or derived from section if available)
+    - Mon-Sat: Slot position - Theory: 1-7, Lab: 1L-4L (empty if no class on that day)
+    - CohortRoom: Room name (empty for now)
+    """
+    from collections import defaultdict
+    from ..models import TimeSlot
+    
+    # Build a mapping of timeslot_id to slot_position for each day
+    # Separate numbering: Theory slots 1-7, Lab slots 1L-4L
+    timeslot_to_position = {}
+    
+    for day_idx in range(6):  # 0=Mon through 5=Sat
+        # Get theory timeslots for this day, ordered by start time
+        theory_timeslots = TimeSlot.objects.filter(day=day_idx, slot_type='theory').order_by('start_time', 'end_time')
+        for position, ts in enumerate(theory_timeslots, start=1):
+            timeslot_to_position[ts.id] = str(position)
+        
+        # Get lab timeslots for this day, ordered by start time
+        lab_timeslots = TimeSlot.objects.filter(day=day_idx, slot_type='lab').order_by('start_time', 'end_time')
+        for position, ts in enumerate(lab_timeslots, start=1):
+            timeslot_to_position[ts.id] = f"{position}L"
+    
+    # Group timetable slots by (semester, subject, section)
+    # Key: (semester_number, subject_code, subject_name, section_name)
+    # Value: list of {day_index, timeslot_id, room_name}
+    grouped = defaultdict(list)
+    
+    for tt in (
+        TimetableSlot.objects
+        .select_related("section", "section__semester", "subject", "room", "timeslot")
+        .all()
+        .order_by("section__semester__number", "subject__code", "section__name", "timeslot__day")
+    ):
+        key = (
+            tt.section.semester.number,
+            tt.subject.code,
+            tt.subject.name,
+            tt.section.name,
+        )
+        grouped[key].append({
+            'day': tt.timeslot.day,
+            'slot_id': tt.timeslot.id,
+            'room': tt.room.name,
+        })
+    
+    # Build CSV rows
+    csv_rows = []
+    day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    
+    for (semester, course_code, course_name, section), slots in sorted(grouped.items()):
+        # Initialize day slots dictionary
+        day_slots = {day_idx: '' for day_idx in range(6)}  # 0=Mon, 1=Tue, ..., 5=Sat
+        cohort_room = ''
+        
+        # Fill in the day slots with slot positions (not IDs)
+        for slot in slots:
+            day_idx = slot['day']
+            slot_id = slot['slot_id']
+            slot_position = timeslot_to_position.get(slot_id, slot_id)  # Fallback to ID if not found
+            
+            # If multiple slots on same day, we'll just use the first one (or could concatenate)
+            if day_slots[day_idx] == '':
+                day_slots[day_idx] = str(slot_position)
+            # Store the first room we encounter (could be improved)
+            if cohort_room == '':
+                cohort_room = slot['room']
+        
+        row = {
+            'CohortSemester': semester,
+            'CourseCode': course_code,
+            'CourseName': course_name,
+            'Section': section,
+            'Capacity': 50,  # Default capacity
+            'Mon': day_slots[0],
+            'Tue': day_slots[1],
+            'Wed': day_slots[2],
+            'Thu': day_slots[3],
+            'Fri': day_slots[4],
+            'Sat': day_slots[5],
+            'CohortRoom': cohort_room,
+        }
+        csv_rows.append(row)
+    
+    # Write CSV to bytes
+    output = StringIO()
+    fieldnames = ['CohortSemester', 'CourseCode', 'CourseName', 'Section', 'Capacity', 
+                  'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'CohortRoom']
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows(csv_rows)
+    
+    return output.getvalue().encode('utf-8')

@@ -42,7 +42,11 @@ const Pill: React.FC<{ label: string; value?: string | number }> = ({ label, val
   </div>
 );
 
-const Planner: React.FC = () => {
+interface PlannerProps {
+  refreshToken?: number;
+}
+
+const Planner: React.FC<PlannerProps> = ({ refreshToken = 0 }) => {
   const [semesters, setSemesters] = useState<number[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [enableCohort, setEnableCohort] = useState<boolean>(false);
@@ -75,19 +79,31 @@ const Planner: React.FC = () => {
     delete all[name]; savePresets(all); if (selectedPreset === name) setSelectedPreset('');
   }
 
+  const loadSemesters = async () => {
+    try {
+      const res = await api.get('/semesters/');
+      const nums = (res.data as any[]).map((s: any) => s.number).sort((a:number,b:number)=>a-b);
+      setSemesters(nums);
+      setSelected(nums);
+    } catch (e:any) {
+      setError(e?.response?.data?.error || e.message);
+    }
+  };
+
   // Load semesters
   useEffect(() => {
     (async () => {
-      try {
-        const res = await api.get('/semesters/');
-        const nums = (res.data as any[]).map((s: any) => s.number).sort((a:number,b:number)=>a-b);
-        setSemesters(nums);
-        setSelected(nums);
-      } catch (e:any) {
-        setError(e?.response?.data?.error || e.message);
-      }
+      await loadSemesters();
     })();
   }, []);
+
+  useEffect(() => {
+    setSummary(null);
+    setError('');
+    (async () => {
+      await loadSemesters();
+    })();
+  }, [refreshToken]);
 
   const fetchSummary = async () => {
     setLoading(true); setError('');
@@ -117,7 +133,7 @@ const Planner: React.FC = () => {
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3 }}>
           <Box>
             <Stack spacing={1.5}>
-              <FormControlLabel control={<Checkbox checked={enableCohort} onChange={(e)=>setEnableCohort(e.target.checked)} />} label="Include Cohort Courses" />
+              <FormControlLabel control={<Checkbox checked={enableCohort} onChange={(e)=>setEnableCohort(e.target.checked)} />} label="Include Synergy Reservations" />
               <FormControlLabel control={<Checkbox checked={includeExisting} onChange={(e)=>setIncludeExisting(e.target.checked)} />} label="Use current allocations" />
               <Button variant="outlined" onClick={fetchSummary} disabled={loading}>Refresh Summary</Button>
               <Box>
@@ -125,7 +141,7 @@ const Planner: React.FC = () => {
                 <Stack direction={{ xs:'column', sm:'row' }} spacing={2} alignItems="flex-end">
                   <TextField
                     label="Preset name"
-                    placeholder="e.g., S1-4 Cohort"
+                    placeholder="e.g., S1-4 Synergy"
                     value={presetName}
                     onChange={(e)=>setPresetName(e.target.value)}
                     sx={{ minWidth: 260 }}

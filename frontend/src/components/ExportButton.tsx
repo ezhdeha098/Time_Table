@@ -5,6 +5,7 @@ import Card from '@mui/material/Card'
 import CardHeader from '@mui/material/CardHeader'
 import CardContent from '@mui/material/CardContent'
 import Button from '@mui/material/Button'
+import Stack from '@mui/material/Stack'
 import DownloadIcon from '@mui/icons-material/Download'
 import Typography from '@mui/material/Typography'
 
@@ -28,13 +29,38 @@ const ExportButton: React.FC = () => {
     }
   };
 
+  const downloadSynergy = async () => {
+    try {
+      toast.message('Exporting for Synergy…', { description: 'Preparing CSV download' })
+      const res = await api.get('/export-synergy/', { responseType: 'blob' });
+      const blob = new Blob([res.data], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'timetable_synergy.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Export complete', { description: 'Synergy CSV downloaded successfully' })
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err.message || 'Export failed'
+      toast.error('Export failed', { description: msg })
+    }
+  };
+
   return (
     <Card elevation={2}>
       <CardHeader title={<Typography variant="subtitle1" fontWeight={700}>Export Timetable</Typography>} />
       <CardContent>
-        <Button onClick={download} variant="contained" size="large" startIcon={<DownloadIcon />}>
-          Download Excel
-        </Button>
+        <Stack spacing={2}>
+          <Button onClick={download} variant="contained" size="large" startIcon={<DownloadIcon />}>
+            Download Excel
+          </Button>
+          <Button onClick={downloadSynergy} variant="outlined" size="large" startIcon={<DownloadIcon />}>
+            Download for Synergy (CSV)
+          </Button>
+        </Stack>
       </CardContent>
     </Card>
   );

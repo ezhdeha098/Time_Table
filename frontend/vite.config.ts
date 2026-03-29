@@ -5,7 +5,10 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
+    host: '0.0.0.0',
+    allowedHosts: true,
     port: 5173,
+    strictPort: true,
     proxy: {
       // Proxy API calls to Django backend during dev
       '/api': {

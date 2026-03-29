@@ -15,12 +15,15 @@ from .views import (
     ElectiveConfigViewSet,
     ElectiveSlotViewSet,
     ExportTimetableView,
+    ExportSynergyCSVView,
     SpecialLabViewSet,
     PlanSummaryView,
+    ClearAllView,
     TeacherViewSet,
     TeacherPreferenceViewSet,
     UploadTeachersView,
     AssignTeachersView,
+    SchedulerStatusView,
 )
 
 
@@ -45,7 +48,10 @@ urlpatterns = [
     path('run-schedule/', RunScheduleView.as_view()),
     path('run-electives/', RunElectivesView.as_view()),
     path('export-timetable/', ExportTimetableView.as_view()),
+    path('export-synergy/', ExportSynergyCSVView.as_view()),
     path('plan-summary/', PlanSummaryView.as_view()),
+    path('clear-all/', ClearAllView.as_view()),
     path('upload-teachers/', UploadTeachersView.as_view()),
     path('assign-teachers/', AssignTeachersView.as_view()),
+    path('scheduler-status/', SchedulerStatusView.as_view()),
 ]

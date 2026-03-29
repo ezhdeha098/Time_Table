@@ -1,0 +1,1202 @@
+================================================================================
+                    UNIVERSITY TIMETABLE SCHEDULER
+                          COMPLETE USER GUIDE
+================================================================================
+
+This is a complete guide to using the Automated University Timetable Scheduling
+and Teacher Assignment System. This guide is written for non-technical users
+and will walk you through everything step-by-step.
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+
+1. System Overview
+2. Installation & Setup
+3. Preparing Your Data (Excel Files)
+4. Using the Web Interface
+5. Running the Scheduler
+6. Assigning Teachers
+7. Understanding the Output
+8. Troubleshooting
+9. Complete Workflow Example
+10. Tips & Best Practices
+
+================================================================================
+1. SYSTEM OVERVIEW
+================================================================================
+
+WHAT IS THIS SYSTEM?
+--------------------
+This is an automated timetable scheduler for universities. Instead of manually
+creating class schedules over weeks or months, this system figures out:
+
+- Which classes happen at which times
+- Which rooms they're in
+- Which teachers teach them
+- If any classes conflict with each other
+
+WHY IS THIS USEFUL?
+-------------------
+Manual scheduling is:
+  • Time-consuming (weeks of work)
+  • Error-prone (conflicts and double-bookings)
+  • Difficult to change (if one thing changes, everything might break)
+  • Stressful for academic staff
+
+This system:
+  • Creates complete schedules in minutes
+  • Eliminates conflicts automatically
+  • Makes it easy to try different options
+  • Saves weeks of manual work
+
+HOW DOES IT WORK?
+-----------------
+The system has two main parts:
+
+  1. BACKEND (The Brain)
+     - Stores all academic data
+     - Runs the scheduling algorithm
+     - Manages the database
+     - Does the heavy mathematical calculations
+
+  2. FRONTEND (The Interface You Use)
+     - A web page you open in your browser
+     - Upload buttons for Excel files
+     - Buttons to run the scheduler
+     - Download buttons for your results
+
+You don't need to understand how the algorithm works - you just use the
+web interface like you would any other website.
+
+================================================================================
+2. INSTALLATION & SETUP
+================================================================================
+
+MINIMUM REQUIREMENTS
+--------------------
+You need:
+  • Windows 10 or later (or Mac/Linux)
+  • Python 3.9 or higher installed
+  • A web browser (Chrome, Firefox, Edge, Safari)
+  • About 500 MB of disk space for the software
+  • Excel or another spreadsheet application to prepare your data
+
+CHECK IF PYTHON IS INSTALLED
+-----------------------------
+1. Open PowerShell on your computer
+2. Type this command and press Enter:
+   
+   python --version
+
+If you see a version number (like "Python 3.10.5"), you're good.
+If you see an error, download Python from python.org and install it.
+
+FIRST-TIME SETUP (Quick Installation)
+--------------------------------------
+1. Open PowerShell
+2. Go to the project folder:
+   
+   cd C:\Users\[YourUsername]\Desktop\Time
+
+3. Create the virtual environment (one-time):
+   
+   python -m venv .venv
+
+4. Activate it:
+   
+   .\.venv\Scripts\Activate.ps1
+
+5. Install dependencies (one-time):
+   
+   pip install -r requirements.txt
+
+STARTING THE SYSTEM (Every Time You Use It)
+--------------------------------------------
+1. Open PowerShell
+2. Navigate to the project folder:
+   
+   cd C:\Users\[YourUsername]\Desktop\Time
+
+3. Activate the virtual environment:
+   
+   .\.venv\Scripts\Activate.ps1
+
+4. Start the backend server:
+   
+   python backend/manage.py runserver
+
+   You should see output like:
+   Starting development server at http://127.0.0.1:8000/
+
+5. Open a new PowerShell window (keep the previous one running)
+
+6. Navigate to the frontend folder:
+   
+   cd frontend
+
+7. Install front-end dependencies (one-time):
+   
+   npm install
+
+8. Start the frontend:
+   
+   npm run dev
+
+   You should see:
+   Local:   http://localhost:5173/
+
+9. Open your web browser and go to:
+   
+   http://localhost:5173/
+
+Now you see the web interface! You're ready to use the system.
+
+STOPPING THE SYSTEM
+-------------------
+• In each PowerShell window, press Ctrl+C to stop the server
+• Close the browser window
+• Close the PowerShell windows
+
+================================================================================
+3. PREPARING YOUR DATA (EXCEL FILES)
+================================================================================
+
+WHAT IS AN EXCEL FILE?
+----------------------
+An Excel file is a spreadsheet (like a table in Microsoft Excel or Google
+Sheets) that the system reads to get all information about:
+- Your courses
+- Your classrooms
+- Your students
+- Your teachers
+- Special requirements
+
+TWO FILES YOU NEED TO PREPARE
+-----------------------------
+
+  FILE 1: MAIN ACADEMIC DATA
+  Name it: academic_data.xlsx
+  Contains: Courses, rooms, student numbers, and special requirements
+  
+  FILE 2: TEACHER ASSIGNMENT (Optional but recommended)
+  Name it: teacher_assignment.xlsx
+  Contains: Teachers and which courses they can teach
+
+---
+
+FILE 1 STRUCTURE: academic_data.xlsx
+====================================
+
+This file must have these sheets (tabs at the bottom):
+
+SHEET 1: "Roadmap"
+------------------
+This sheet lists ALL courses offered in your program.
+
+Columns you need:
+
+Column: semester
+  What it means: Which year/semester the course is in
+  Example values: 1, 2, 3, 4, 5, 6, 7, 8 (for 4-year program)
+
+Column: course_code
+  What it means: The code/abbreviation of the course
+  Example values: CS101, CS201, ENG101, MATH202
+  Important: Must be unique (no two courses with same code)
+
+Column: course_name
+  What it means: Full name of the course
+  Example values: "Introduction to Programming", "Data Structures"
+
+Column: is_lab
+  What it means: Is this a lab course (hands-on) or theory course (lecture)?
+  Example values: 
+    - For lectures: 0, false, no, false
+    - For labs: 1, true, yes, lab, l
+
+Column: times_needed
+  What it means: How many sessions per week does this course need?
+  Example values: 1, 2, 3
+  Explanation:
+    - Theory courses usually need 2 sessions per week
+    - Lab courses usually need 1 session per week
+    - Some courses might need 3
+
+EXAMPLE Roadmap sheet:
+
+semester | course_code | course_name                  | is_lab | times_needed
+---------|-------------|------------------------------|--------|------------
+1        | CS101       | Programming Fundamentals    | 0      | 2
+1        | CS102       | Programming Lab              | 1      | 1
+1        | MATH101     | Calculus I                   | 0      | 2
+2        | CS201       | Data Structures              | 0      | 2
+2        | CS202       | Data Structures Lab          | 1      | 1
+3        | CS301       | Database Systems             | 0      | 2
+4        | CS401       | Capstone Project             | 1      | 1
+
+
+SHEET 2: "Rooms"
+----------------
+This sheet lists all classrooms available.
+
+Columns you need:
+
+Column: room_name
+  What it means: Name/number of the room
+  Example values: A101, A102, L1, L2, ComputerLab1
+  Important: Must be unique (no duplicates)
+
+Column: room_type
+  What it means: What type of room is this?
+  Example values: 
+    - "theory" = regular classroom (for lectures)
+    - "lab" = computer/chemistry/physics lab (for hands-on)
+
+Column: capacity
+  What it means: How many students can fit in the room?
+  Example values: 30, 50, 25, 40
+  Tip: Make sure capacity is large enough for your student numbers
+
+EXAMPLE Rooms sheet:
+
+room_name | room_type | capacity
+----------|-----------|----------
+A101      | theory    | 40
+A102      | theory    | 30
+A103      | theory    | 50
+ComputerLab1 | lab    | 25
+ComputerLab2 | lab    | 25
+PhysicsLab | lab      | 20
+
+
+SHEET 3: "StudentCapacity"
+---------------------------
+This sheet says how many students are in each semester.
+
+Columns you need:
+
+Column: semester
+  What it means: The semester number
+  Example values: 1, 2, 3, 4, 5, 6, 7, 8
+
+Column: student_count
+  What it means: How many students are in that semester?
+  Example values: 50, 45, 40, 35
+
+EXAMPLE StudentCapacity sheet:
+
+semester | student_count
+---------|---------------
+1        | 60
+2        | 55
+3        | 50
+4        | 45
+
+
+OPTIONAL: SHEET 4: "Electives"
+-------------------------------
+If your university has elective courses, add this sheet.
+
+Columns you need:
+
+Column: semester
+  What it means: Which semester can students take this elective?
+
+Column: course_code
+  What it means: Code of the elective course
+  Example: SE301, SE302, SE401
+
+Column: course_name
+  What it means: Name of the elective
+
+Column: is_lab
+  What it means: Is it a lab course? (0 for no, 1 for yes)
+
+Column: capacity
+  What it means: Maximum number of students who can take this elective
+
+EXAMPLE Electives sheet:
+
+semester | course_code | course_name              | is_lab | capacity
+---------|-------------|--------------------------|--------|----------
+3        | SE301       | Cybersecurity Basics     | 0      | 30
+3        | SE302       | Web Development          | 0      | 25
+4        | SE401       | Cloud Computing          | 0      | 40
+
+
+OPTIONAL: SHEET 5: "SpecialLabs"
+--------------------------------
+If certain courses MUST use specific lab rooms, add this sheet.
+
+Columns you need:
+
+Column: course_code
+  What it means: Code of the course that needs a special room
+
+Column: required_room_type
+  What it means: Type of room needed
+  Example values: "lab", "computer_lab", "physics_lab"
+
+EXAMPLE SpecialLabs sheet:
+
+course_code | required_room_type
+------------|--------------------
+CS102       | lab
+CS202       | lab
+PHYS201     | physics_lab
+
+
+---
+
+FILE 2 STRUCTURE: teacher_assignment.xlsx
+==========================================
+
+This file is used AFTER the timetable is generated, to assign teachers.
+You only need ONE sheet with this structure:
+
+SHEET 1: Teacher Preferences
+---------------------------
+
+Columns you need:
+
+Column: Teacher Name
+  What it means: Full name of the teacher
+  Example values: "Dr. Ahmed Khan", "Prof. Sara Ali", "Mr. Hassan Ahmed"
+
+Column: Course Code
+  What it means: Which course can this teacher teach?
+  Example values: 
+    - "CS101" = Only if they teach CS101
+    - "*" = They can teach ANY course (wildcard)
+
+Column: Sections Count
+  What it means: How many sections should you assign to this teacher?
+  Example values: 1, 2, 3
+  Important:
+    - For THEORY courses: Each section = 2 time slots per week
+      (Sections Count = 2 means 4 time slots total)
+    - For LAB courses: Each section = 1 time slot per week
+      (Sections Count = 3 means 3 time slots total)
+
+Column: Type
+  What it means: What type of courses can this teacher teach?
+  Example values:
+    - "Theory" or "T" = Only theory/lecture courses
+    - "Lab" or "L" = Only lab courses
+    - "*" or "Both" = Can teach both theory and labs
+
+EXAMPLE teacher_assignment.xlsx:
+
+Teacher Name    | Course Code | Sections Count | Type
+----------------|-------------|----------------|-------
+Dr. Ahmed Khan  | CS101       | 2              | Theory
+Dr. Ahmed Khan  | CS102       | 1              | Lab
+Prof. Sara Ali  | CS201       | 2              | Theory
+Prof. Sara Ali  | *           | 2              | Lab
+Mr. Hassan      | CS301       | 2              | *
+
+WHAT DOES THIS MEAN?
+  • Dr. Ahmed teaches CS101 theory to 2 sections (4 time slots)
+  • Dr. Ahmed teaches CS102 lab to 1 section (1 time slot)
+  • Prof. Sara teaches CS201 theory to 2 sections (4 time slots)
+  • Prof. Sara teaches any lab course to 2 sections (2 time slots)
+  • Mr. Hassan teaches CS301 (both theory and lab) to 2 sections
+
+
+MORE COMPLEX EXAMPLES
+---------------------
+
+Example 1: Teacher teaches multiple courses
+
+Teacher Name   | Course Code | Sections Count | Type
+----------------|-------------|----------------|-------
+Dr. Ali        | CS101       | 1              | Theory
+Dr. Ali        | CS201       | 1              | Theory
+Dr. Ali        | CS301       | 1              | Theory
+
+Result: Dr. Ali teaches three different courses, each to 1 section
+
+
+Example 2: Teacher is flexible with courses
+
+Teacher Name   | Course Code | Sections Count | Type
+----------------|-------------|----------------|-------
+Prof. Fatima   | *           | 3              | Theory
+
+Result: Prof. Fatima teaches ANY theory course to 3 sections
+(system decides which courses based on needs)
+
+
+Example 3: Teacher teaches both theory and labs
+
+Teacher Name   | Course Code | Sections Count | Type
+----------------|-------------|----------------|-------
+Dr. Hassan     | CS102       | 1              | *
+
+Result: Dr. Hassan teaches CS102 - could be theory OR lab (system decides)
+
+
+Important Rules:
+  1. A teacher CANNOT teach two classes at the same time
+  2. Teachers with "*" for course get assigned only if needed
+  3. System respects course type (theory courses use theory teachers, etc.)
+  4. Multiple rows can exist for same teacher (for different courses)
+
+
+================================================================================
+4. USING THE WEB INTERFACE
+================================================================================
+
+OPENING THE INTERFACE
+---------------------
+Once you start the backend and frontend servers (see Installation section),
+open your browser and go to:
+
+http://localhost:5173/
+
+You should see a clean web page with several buttons and options.
+
+THE MAIN BUTTONS
+----------------
+
+Let me describe each button/feature you'll see:
+
+1. UPLOAD EXCEL BUTTON
+   ---------
+   Where: Top of the page in a section labeled "Upload Files"
+   What it does: Uploads your academic_data.xlsx file
+   How to use:
+   a) Click the "Upload Excel" button
+   b) A file dialog appears
+   c) Find your academic_data.xlsx file
+   d) Click "Open"
+   e) Wait for success message (usually 2-5 seconds)
+
+2. RUN SCHEDULE BUTTON
+   ----
+   Where: Next section, labeled "Generate Schedule"
+   What it does: Creates the main timetable
+   Prerequisites: You must upload Excel file first
+   How to use:
+   a) Click "Run Schedule"
+   b) A dialog might ask which semesters to schedule
+   c) Click "Continue" or "Generate"
+   d) Wait for the scheduler to finish (could be 1-10 minutes)
+      (You'll see progress updates)
+   e) You'll get a success message
+
+3. RUN ELECTIVES BUTTON
+   ---
+   Where: Below the schedule button
+   What it does: Allocates elective courses to time slots
+   Prerequisites: You must run "Run Schedule" first
+   How to use:
+   a) Click "Run Electives"
+   b) Wait for completion (usually 1-5 minutes)
+
+4. ASSIGN TEACHERS BUTTON
+   ----
+   Where: In the Teacher Assignment section
+   What it does: Matches teachers to classes
+   Prerequisites: Upload teacher_assignment.xlsx file first
+   How to use:
+   a) Click "Upload Teacher Preferences" button
+   b) Choose your teacher_assignment.xlsx file
+   c) Click "Assign Teachers"
+   d) Wait for completion (usually 30 seconds - 2 minutes)
+
+5. EXPORT BUTTON
+   -----
+   Where: Export section at the bottom
+   What it does: Downloads your completed timetable
+   Prerequisites: Schedule must be run
+   How to use:
+   a) Click "Export Timetable as Excel"
+   b) A .xlsx file downloads to your Downloads folder
+   c) Open it in Excel to view or print
+
+================================================================================
+5. RUNNING THE SCHEDULER
+================================================================================
+
+STEP-BY-STEP WORKFLOW
+---------------------
+
+STEP 1: UPLOAD YOUR DATA
+   a) Make sure academic_data.xlsx is ready
+   b) Click "Upload Excel" in the interface
+   c) Select your file
+   d) Wait for success message
+   
+STEP 2: RUN THE MAIN SCHEDULER
+   a) Click "Run Schedule"
+   b) A dialog appears asking which semesters to schedule
+   c) Make sure your desired semesters are checked
+   d) Click "Continue"
+   e) The system starts calculating
+   f) You'll see status messages
+   g) Wait until you see "Schedule completed successfully!" or similar
+   Timing: Might take 1-15 minutes depending on data size
+   
+STEP 3: RUN ELECTIVES (If you have electives)
+   a) Click "Run Electives"
+   b) Wait for "Electives completed successfully!"
+   Timing: Usually 1-5 minutes
+
+STEP 4: UPLOAD TEACHER DATA (Optional)
+   a) Click "Upload Teacher Preferences"
+   b) Select your teacher_assignment.xlsx file
+   c) Click "Assign Teachers"
+   d) Wait for success message
+   Timing: Usually 30 seconds - 2 minutes
+
+STEP 5: DOWNLOAD YOUR TIMETABLE
+   a) Click "Export Timetable as Excel"
+   b) A file named "timetable.xlsx" downloads
+   c) Open it to view the schedule
+
+UNDERSTANDING THE PROGRESS INDICATORS
+-------------------------------------
+As the system works, you might see:
+  • "Scheduler running..." = The system is calculating
+  • "Validating data..." = Checking your input for errors
+  • "Building constraints..." = Setting up the mathematical model
+  • "Solving..." = Finding the optimal schedule
+  • "Exporting results..." = Preparing your output file
+
+
+WHAT IF SOMETHING GOES WRONG?
+-----------------------------
+See section 8: Troubleshooting
+
+
+================================================================================
+6. ASSIGNING TEACHERS
+================================================================================
+
+WHAT IS TEACHER ASSIGNMENT?
+---------------------------
+After the timetable is generated, you need to decide:
+  "Which specific teacher teaches which class at which time?"
+
+For example:
+  • CS101 Theory - Group A, 9:00-10:00 AM on Monday → Dr. Ahmed
+  • CS101 Theory - Group B, 10:00-11:00 AM on Tuesday → Prof. Sara
+  • CS102 Lab, 2:00-3:00 PM on Wednesday → Mr. Hassan
+
+This is what "Teacher Assignment" does.
+
+HOW IT WORKS
+-----------
+1. You prepare a file listing teacher preferences (before you run the scheduler)
+2. After the timetable is generated, you upload this file
+3. Click "Assign Teachers"
+4. The system automatically matches teachers to classes based on:
+   - Their course preferences
+   - Their availability (no time conflicts)
+   - The type of course (theory vs lab)
+
+STEP-BY-STEP
+-----------
+1. Prepare teacher_assignment.xlsx with:
+   - Teacher names
+   - Courses they can teach (or "*" for any)
+   - Number of sections to assign
+   - Type (Theory, Lab, or Both)
+
+2. Click "Upload Teacher Preferences" button
+
+3. Select your file
+
+4. Click "Assign Teachers"
+
+5. Wait for the message: "Teachers assigned successfully!"
+
+6. Download the timetable - it now includes teacher names!
+
+EXAMPLE WORKFLOW
+----------------
+
+You have 3 teachers and 6 course sections to assign:
+
+Teacher Preferences File:
+  Dr. Ahmed  | CS101 | 2 sections | Theory
+  Prof. Sara | CS201 | 2 sections | Theory
+  Mr. Hassan | *     | 1 section  | Lab
+
+Result:
+  Dr. Ahmed teaches: CS101 Theory (2 sections = 4 time slots)
+  Prof. Sara teaches: CS201 Theory (2 sections = 4 time slots)
+  Mr. Hassan teaches: Any lab course (1 section = 1 lab slot)
+
+The system ensures:
+  ✓ No teacher teaches two classes at same time
+  ✓ Each course gets assigned to right type of teacher
+  ✓ All sections are covered
+
+
+================================================================================
+7. UNDERSTANDING THE OUTPUT
+================================================================================
+
+WHAT DO YOU GET?
+----------------
+When you click "Export Timetable," you get an Excel file with:
+  1. Timetable sheet - Detailed list of all classes
+  2. Timetable_Pivot sheet - Calendar view (easy to read)
+  3. Electives sheet - All elective courses (if applicable)
+  4. Teacher Schedule sheet - What each teacher teaches
+
+SHEET 1: TIMETABLE (Detailed List)
+----------------------------------
+This sheet has one row per time slot with these columns:
+
+Column: Semester
+  What it shows: Which year the course is in (1, 2, 3, etc.)
+
+Column: Section
+  What it shows: Which student group (S1-A, S1-B, S2-A, etc.)
+
+Column: Subject
+  What it shows: Course code (CS101, CS201, etc.)
+
+Column: Room
+  What it shows: Which classroom (A101, ComputerLab1, etc.)
+
+Column: Type
+  What it shows: Room type - "theory" or "lab"
+
+Column: Day
+  What it shows: Which day of the week (Mon, Tue, Wed, Thu, Fri, Sat)
+
+Column: Start
+  What it shows: What time the class starts (09:00, 14:00, etc.)
+
+Column: End
+  What it shows: What time the class ends
+
+Column: Teacher
+  What it shows: Teacher's name (if assigned), empty if not yet assigned
+
+EXAMPLE Timetable sheet:
+
+Sem | Section | Subject | Room  | Type   | Day | Start  | End    | Teacher
+----|---------|---------|-------|--------|-----|--------|--------|----------
+1   | S1-A    | CS101   | A101  | theory | Mon | 09:00  | 10:30  | Dr. Ahmed
+1   | S1-A    | CS101   | A101  | theory | Wed | 09:00  | 10:30  | Dr. Ahmed
+1   | S1-A    | CS102   | Lab1  | lab    | Fri | 14:00  | 15:30  | Dr. Ali
+1   | S1-B    | CS101   | A102  | theory | Mon | 10:30  | 12:00  | Prof. Sara
+1   | S1-B    | CS101   | A102  | theory | Wed | 10:30  | 12:00  | Prof. Sara
+
+
+SHEET 2: TIMETABLE_PIVOT (Calendar View)
+---------
+This sheet is easier to read - it shows the schedule like a calendar with:
+  • Rows = Time slots (9:00-10:30, 10:30-12:00, etc.)
+  • Columns = Days of the week (Mon, Tue, Wed, etc.)
+  • Cells = What classes are at that time
+
+EXAMPLE view:
+
+Section S1-A
+Time        | Mon         | Tue | Wed         | Thu | Fri         | Sat
+------------|-------------|-----|-------------|-----|-------------|-----
+9:00-10:30  | CS101@A101  |     | CS101@A101  |     | CS102@Lab1  |
+10:30-12:00 |             |     |             |     |             |
+14:00-15:30 |             |     |             |     |             |
+
+This is much easier to understand at a glance!
+
+
+SHEET 3: ELECTIVES (If applicable)
+----------------------------------
+Lists each elective course with:
+  • Elective code
+  • Room it's scheduled in
+  • Day and time
+  
+Used for students to see when electives run.
+
+
+SHEET 4: TEACHER SCHEDULE
+--
+Shows each teacher's full schedule:
+
+Teacher Name | Subject | Semester | Section | Room   | Day | Time
+-------------|---------|----------|---------|--------|-----|----------
+Dr. Ahmed    | CS101   | 1        | S1-A    | A101   | Mon | 09:00
+Dr. Ahmed    | CS101   | 1        | S1-A    | A101   | Wed | 09:00
+Prof. Sara   | CS101   | 1        | S1-B    | A102   | Mon | 10:30
+Prof. Sara   | CS101   | 1        | S1-B    | A102   | Wed | 10:30
+
+Teachers can use this to see their complete teaching schedule.
+
+
+HOW TO USE THE OUTPUT
+---------------------
+1. Print it or share digitally with students
+2. Print it or share with teachers
+3. Check it for any issues or conflicts
+4. Adjust if needed (modify manually or re-run system with changes)
+
+
+CHECKING YOUR TIMETABLE
+-----------------------
+Look for:
+  ✓ No student has two classes at the same time
+  ✓ No teacher teaches two classes at the same time
+  ✓ All courses are scheduled the right number of times per week
+  ✓ Lab courses are in lab rooms, theory in theory rooms
+  ✓ Room capacity is enough for class size
+  ✓ All semesters and sections are included
+
+If you find issues, you might need to:
+  • Add more rooms
+  • Change some student numbers
+  • Adjust course schedules
+  • Then re-run the system
+
+
+================================================================================
+8. TROUBLESHOOTING
+================================================================================
+
+PROBLEM: "Excel upload fails with an error"
+SOLUTION:
+  1. Check that your Excel file has exactly these sheets:
+     - "Roadmap" (required)
+     - "Rooms" (required)
+     - "StudentCapacity" (required)
+     - Other sheets are optional
+  
+  2. Check that:
+     - No columns are completely empty
+     - Column names are spelled correctly
+     - No cells have invalid characters or excessive whitespace
+     - DateTime columns are properly formatted
+  
+  3. Try removing and re-adding rows to clean up the file
+  
+  4. Save the file again and try uploading
+
+
+PROBLEM: "Scheduler says it's infeasible"
+MEANING: The system cannot create a valid schedule with your current setup
+SOLUTIONS:
+  1. ADD MORE ROOMS
+     - You might not have enough classrooms
+     - Try adding 2-3 more theory and lab rooms
+  
+  2. REDUCE COURSES
+     - Try scheduling only 1 or 2 semesters first
+     - Then add more semesters once that works
+  
+  3. ADJUST STUDENT NUMBERS
+     - Large cohorts need more rooms
+     - Try reducing student count slightly
+  
+  4. CHECK YOUR DATA
+     - Make sure no course needs more sessions than days available
+     - Verify room types match course types
+  
+  5. INCREASE AVAILABLE TIME SLOTS
+     - The system might need more time windows
+     - Check if you can add earlier or later classes
+
+
+PROBLEM: "System is running very slowly"
+SOLUTIONS:
+  1. REDUCE SCOPE
+     - Try fewer semesters first
+     - Once it works, add more semesters
+  
+  2. RESTART THE SERVERS
+     a) Close PowerShell windows (Ctrl+C)
+     b) Close browser
+     c) Open PowerShell again
+     d) Activate environment: .\.venv\Scripts\Activate.ps1
+     e) Clear database: python backend/manage.py flush (type "yes" when asked)
+     f) Restart servers
+  
+  3. CHECK YOUR COMPUTER
+     - Close other applications
+     - Make sure you have at least 2-4 GB free RAM
+
+
+PROBLEM: "Export file is empty or missing data"
+SOLUTIONS:
+  1. Make sure you RAN the scheduler (see "Run Schedule")
+  2. Make sure you RAN electives (if you have them)
+  3. Try exporting again
+  4. If still empty, re-run the scheduler
+
+
+PROBLEM: "Teachers are not assigned to classes"
+SOLUTIONS:
+  1. Make sure you uploaded teacher_assignment.xlsx
+  2. Check that teacher preferences file has correct columns:
+     - Teacher Name
+     - Course Code
+     - Sections Count
+     - Type
+  
+  3. Make sure at least one teacher can teach each course
+     (Check "Course Code" column - if no teacher can teach a course,
+      that course won't get assigned)
+  
+  4. Try again - sometimes timing issues occur
+
+
+PROBLEM: "Browser shows 'Cannot connect to server'"
+SOLUTIONS:
+  1. CHECK THAT SERVERS ARE RUNNING
+     a) Look at your PowerShell windows
+     b) You should see two running servers:
+        - One for backend (port 8000)
+        - One for frontend (port 5173)
+     c) If either shows an error, you need to restart it
+  
+  2. RESTART BOTH SERVERS
+     a) Press Ctrl+C in each PowerShell window
+     b) In backend window:
+        python backend/manage.py runserver
+     c) In frontend window:
+        npm run dev
+     d) Wait 10 seconds and refresh your browser
+  
+  3. CHECK YOUR FIREWALL
+     - Windows Firewall might be blocking local connections
+     - Try temporarily disabling it (not recommended long-term)
+
+
+PROBLEM: "I get 'permission denied' errors"
+SOLUTIONS:
+  1. Run PowerShell as Administrator
+     a) Right-click PowerShell
+     b) Choose "Run as Administrator"
+     c) Click "Yes"
+     d) Try again
+  
+  2. Check file permissions
+     - Make sure you have write access to the folder
+
+
+PROBLEM: "System keeps running but nothing completes"
+SOLUTIONS:
+  1. WAIT LONGER
+     - Large schedules can take 10-30 minutes
+     - Look at CPU/RAM usage in Task Manager
+     - If CPU is active, it's still working
+  
+  2. INCREASE COMPUTER RESOURCES
+     - Close other applications
+     - Increase available RAM
+  
+  3. RESTART AND TRY SMALLER DATASET
+     - Restart servers
+     - Try with fewer semesters
+
+
+GETTING HELP
+-----------
+If nothing above works:
+  1. Note exactly what you did when the error occurred
+  2. Write down the exact error message
+  3. Take a screenshot if possible
+  4. Check if your input files are formatted correctly
+  5. Contact the system administrator or developer with this information
+
+
+================================================================================
+9. COMPLETE WORKFLOW EXAMPLE
+================================================================================
+
+SCENARIO:
+---------
+You're an academic planner at a university with:
+  • 4 semesters
+  • 12 courses total
+  • 60 students per semester
+  • 5 theory classrooms
+  • 2 lab classrooms
+  • 6 teachers
+
+STEP 1: PREPARE ACADEMIC DATA FILE
+----------------------------------
+
+Create a file called "academic_data.xlsx" with these sheets:
+
+ROADMAP:
+semester | course_code | course_name                | is_lab | times_needed
+1        | CS101       | Programming Fundamentals  | 0      | 2
+1        | CS102       | Programming Lab           | 1      | 1
+1        | MATH101     | Calculus I                | 0      | 2
+2        | CS201       | Data Structures           | 0      | 2
+2        | CS202       | DB Design Lab             | 1      | 1
+2        | ENG201      | English II                | 0      | 2
+3        | CS301       | Algorithms                | 0      | 2
+3        | CS302       | Web Dev Lab               | 1      | 1
+3        | SE301       | Software Engineering      | 0      | 2
+4        | CS401       | Capstone                  | 0      | 2
+4        | CS402       | Capstone Lab              | 1      | 1
+4        | PROF401     | Professional Practice     | 0      | 1
+
+ROOMS:
+room_name    | room_type | capacity
+A101         | theory    | 40
+A102         | theory    | 40
+B101         | theory    | 50
+B102         | theory    | 35
+B103         | theory    | 45
+ComputerLab1 | lab       | 25
+PhysicsLab   | lab       | 30
+
+STUDENTCAPACITY:
+semester | student_count
+1        | 60
+2        | 55
+3        | 50
+4        | 45
+
+
+STEP 2: START THE SYSTEM
+------------------------
+1. Open PowerShell (as Administrator)
+2. Navigate to project:
+   cd C:\Users\YourName\Desktop\Time
+
+3. Activate environment:
+   .\.venv\Scripts\Activate.ps1
+
+4. Start backend:
+   python backend/manage.py runserver
+   [Keep this window open]
+
+5. Open new PowerShell
+
+6. Go to frontend folder:
+   cd frontend
+
+7. Start frontend:
+   npm run dev
+   [Keep this window open]
+
+8. Open browser, go to:
+   http://localhost:5173/
+
+
+STEP 3: UPLOAD YOUR DATA
+------------------------
+1. In the web interface, click "Upload Excel"
+2. Navigate to academic_data.xlsx
+3. Click "Open"
+4. Wait 5-10 seconds for success message
+
+
+STEP 4: GENERATE SCHEDULE
+------------------------
+1. Click "Run Schedule"
+2. A dialog shows semesters 1, 2, 3, 4 (all checked)
+3. Click "Continue"
+4. System calculates... (might take 5-20 minutes)
+5. You see "Schedule generation completed successfully!"
+
+
+STEP 5: GENERATE ELECTIVES (If applicable)
+---
+1. If you have electives, click "Run Electives"
+2. Wait 1-5 minutes
+3. You see "Electives scheduled successfully!"
+
+
+STEP 6: PREPARE TEACHER ASSIGNMENT
+----------------------------------
+Create a file called "teacher_assignment.xlsx":
+
+Teacher Name  | Course Code | Sections Count | Type
+Dr. Ahmed     | CS101       | 2              | Theory
+Dr. Ali       | CS102       | 1              | Lab
+Prof. Sara    | CS201       | 2              | Theory
+Prof. Fatima  | CS202       | 1              | Lab
+Mr. Hassan    | CS301       | 2              | Theory
+Dr. Khalid    | CS302       | 1              | Lab
+
+
+STEP 7: ASSIGN TEACHERS
+------------------------
+1. In interface, click "Upload Teacher Preferences"
+2. Select teacher_assignment.xlsx
+3. Click "Open"
+4. Click "Assign Teachers"
+5. Wait 1-2 minutes
+6. You see "Teachers assigned successfully!"
+
+
+STEP 8: EXPORT AND VIEW
+-----------------------
+1. Click "Export Timetable as Excel"
+2. File downloads to Downloads folder
+3. Open "timetable.xlsx" in Excel
+4. You see multiple sheets:
+   - Timetable: Detailed list
+   - Timetable_Pivot: Calendar view (easy to read!)
+   - Electives: Elective courses (if any)
+   - Teacher Schedule: What each teaches
+
+5. Print or share with staff and students
+
+
+CHECKING YOUR RESULT
+-------------------
+In the Excel file, you verify:
+  ✓ All 4 semesters are included
+  ✓ All 12 courses are scheduled
+  ✓ Each course has right number of sessions:
+    - Theory courses = 2 sessions/week
+    - Lab courses = 1 session/week
+  ✓ No student has two classes at same time
+  ✓ No teacher teaches two classes at same time
+  ✓ All teachers are assigned
+  ✓ Lab courses use lab rooms, theory uses theory rooms
+
+If all checks pass, you're done! 🎉
+
+If issues found, you can:
+  1. Manually edit Excel and re-import
+  2. Adjust input data and re-run system
+  3. Export again and try new configuration
+
+
+================================================================================
+10. TIPS & BEST PRACTICES
+================================================================================
+
+BEFORE YOU START
+----------------
+✓ Make sure all data is clean and accurate
+✓ Double-check course codes (no typos)
+✓ Verify room names don't have duplicates
+✓ Ensure student numbers are realistic
+✓ Have all teachers prepared in one list
+
+WHEN CREATING INPUT FILES
+--------------------------
+✓ Use consistent naming (e.g., always CS101, not Cs101 or cs-101)
+✓ Spell out teacher names completely
+✓ Make sure column headers match exactly
+✓ Don't leave empty rows in middle of data
+✓ Save files in modern Excel format (.xlsx, not .xls)
+
+WHEN RUNNING THE SCHEDULER
+--------------------------
+✓ Start with fewer semesters if first time
+✓ Don't close PowerShell windows while running
+✓ Be patient - large schedules can take 15-30 minutes
+✓ Don't refresh browser repeatedly while calculating
+✓ Keep your computer awake (don't let it sleep)
+
+WHEN REVIEWING RESULTS
+----------------------
+✓ Check the Timetable_Pivot sheet first - it's easiest to read
+✓ Verify each teacher's full schedule in Teacher Schedule sheet
+✓ Look for any gaps or unusual patterns
+✓ Check that room types match (labs in lab rooms, etc.)
+✓ Make sure courses are distributed across the week
+
+IF CHANGES ARE NEEDED
+---------------------
+✓ It's usually faster to modify and re-run than manual editing
+✓ Keep track of what changed so you don't re-run unnecessarily
+✓ If something doesn't work, try a simpler version first
+✓ Don't make huge changes at once - change one thing at a time
+✓ Export often so you have backup versions
+
+PERFORMANCE TIPS
+---------------
+✓ More rooms = easier for scheduler to find valid schedule
+✓ Spreading out sessions helps (don't cluster everything)
+✓ More teachers = easier assignments
+✓ Balanced semester sizes = fewer conflicts
+✓ If it's slow, reduce semesters and run again
+
+MANAGING MULTIPLE SCENARIOS
+----------------------------
+The system stores everything, so if you want to compare options:
+  1. Export current schedule (timetable_v1.xlsx)
+  2. Modify your input files
+  3. Upload the modified file (it replaces the old data)
+  4. Run scheduler again
+  5. Export new schedule (timetable_v2.xlsx)
+  6. Compare versions in Excel
+
+This lets you try different options quickly!
+
+
+COMMON QUESTIONS
+----------------
+
+Q: How long does the scheduler usually take?
+A: Depends on size:
+   - 1 semester: 1-5 minutes
+   - 2 semesters: 5-15 minutes
+   - 3-4 semesters: 10-30 minutes
+   - If over 1 hour, restart and try fewer semesters
+
+Q: What if I need to change something?
+A: Modify your Excel file and upload again. The system replaces the old data.
+   Then re-run the scheduler.
+
+Q: Can I manually edit the timetable after export?
+A: Yes, but be careful of conflicts. Better to modify input and re-run.
+
+Q: Do I need to use all teachers I define?
+A: No - system only assigns teachers where needed. Extra teachers are fine.
+
+Q: What if a teacher can't teach the assigned courses?
+A: Make sure their "Type" (Theory/Lab) matches the course type in your
+   teacher assignment file.
+
+Q: Can students change timetables after export?
+A: You would need to re-run the system. You can't easily modify it manually.
+
+Q: Is my data secure?
+A: The system stores data in a local database. It's not uploaded anywhere
+   (unless you deploy to cloud). Keep your files safe!
+
+Q: Can I have more than one schedule?
+A: Yes - create different Excel files (like academic_data_v1.xlsx,
+   academic_data_v2.xlsx) and upload whichever you want.
+
+Q: What if the system crashes?
+A: Don't worry - your data is saved. Just restart the servers and export
+   the timetable again.
+
+Q: Can multiple people use this at the same time?
+A: Not safely unless you deploy with proper multi-user setup. Currently
+   best for single user.
+
+
+================================================================================
+SUMMARY
+================================================================================
+
+This system makes university timetable scheduling automatic and accurate.
+
+The basic workflow is:
+  1. Prepare Excel file → Input data
+  2. Upload Excel → System reads data
+  3. Run Schedule → System creates timetable
+  4. Upload Teachers → Define who can teach what
+  5. Run Electives → Schedule electives (optional)
+  6. Assign Teachers → Match teachers to classes
+  7. Export → Download complete schedule as Excel
+  8. Review & Share → Print or share with staff and students
+
+What used to take weeks now takes minutes!
+
+For help or questions, contact your system administrator or the project team.
+
+================================================================================
+END OF GUIDE
+================================================================================

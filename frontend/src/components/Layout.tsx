@@ -28,6 +28,7 @@ import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import DownloadIcon from '@mui/icons-material/Download'
 import SettingsIcon from '@mui/icons-material/Settings'
 import KeyboardCommandKeyIcon from '@mui/icons-material/KeyboardCommandKey'
+import SchedulerStatusIndicator from './SchedulerStatusIndicator'
 
 interface LayoutProps {
   children: React.ReactNode
@@ -118,6 +119,7 @@ export default function Layout({ children, dark, onToggleDark, onOpenPalette }: 
           </Box>
           <Box sx={{ flexGrow: 1 }} />
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <SchedulerStatusIndicator />
             <Button variant="outlined" onClick={onOpenPalette} sx={{ display: { xs: 'none', sm: 'inline-flex' } }} startIcon={<KeyboardCommandKeyIcon fontSize="small" />}>Ctrl+K</Button>
             <Button variant="outlined" onClick={onToggleDark} startIcon={dark ? <Brightness7Icon fontSize="small" /> : <Brightness4Icon fontSize="small" />}
             >

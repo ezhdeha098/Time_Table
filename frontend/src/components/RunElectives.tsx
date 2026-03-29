@@ -22,10 +22,16 @@ const RunElectives: React.FC = () => {
         lab_needed: labNeeded,
         clear_existing: true
       });
-      toast.success('Electives scheduled', { description: 'Electives allocation succeeded.' })
-      setMessage('OK: ' + JSON.stringify(res.data));
+      
+      if (res.data.status === 'started') {
+        toast.success('Electives started', { description: 'Electives generation is running in the background. Watch the indicator in the top right.' })
+        setMessage('Electives generation started in background');
+      } else {
+        toast.success('Electives scheduled', { description: 'Electives allocation succeeded.' })
+        setMessage('OK: ' + JSON.stringify(res.data));
+      }
     } catch (err: any) {
-      const msg = err?.response?.data?.error || err.message || 'Electives failed';
+      const msg = err?.response?.data?.message || err?.response?.data?.error || err.message || 'Electives failed';
       toast.error('Electives failed', { description: msg })
       setMessage('ERROR: ' + msg);
     }

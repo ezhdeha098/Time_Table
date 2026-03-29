@@ -277,10 +277,18 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
     }
     if enable_cohort and cohort_map is not None:
         flat = []
+        course_is_lab = {
+            (sem, code): bool(is_lab)
+            for sem, courses in semester_courses_map.items()
+            for (code, _name, is_lab, _times, _credit) in courses
+        }
         for (sem, code), entries in cohort_map.items():
             for e in entries:
-                for (day_name, slot_idx, is_lab) in e["day_time_list"]:
-                    flat.append((int(sem), code, e["cohort_section"], int(e["capacity"]), day_name, int(slot_idx), bool(is_lab)))
+                for dt in e["day_time_list"]:
+                    if len(dt) >= 2:
+                        day_name, slot_idx = dt[0], dt[1]
+                        is_lab = course_is_lab.get((sem, code), False)
+                        flat.append((int(sem), code, e["cohort_section"], int(e["capacity"]), day_name, int(slot_idx), bool(is_lab)))
         main_fingerprint_payload["cohort"] = sorted(flat)
 
     input_hash = _hash_dict(main_fingerprint_payload)

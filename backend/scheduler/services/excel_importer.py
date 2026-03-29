@@ -53,25 +53,46 @@ class ExcelImporter:
     def _parse_cohort_cell(val):
         """Parse a cohort day cell which can be:
         - empty/NaN -> None
-        - integer -> timeslot id
+        - slot labels: theory (1..7 or legacy 0..6), lab (1L..4L, legacy 0L..3L)
+        - integer id (for backward compatibility, typically >7)
         - string like "09:30-10:45", optionally with type indicator (lab/theory)
-        Returns dict or None: { 'timeslot_id': int } OR { 'start': time, 'end': time, 'slot_type': 'lab'|'theory'|None }
+        Returns dict or None:
+                    - { 'slot_position': int, 'slot_type': 'theory'|'lab'|None }
+          - { 'timeslot_id': int }
+          - { 'start': time, 'end': time, 'slot_type': 'lab'|'theory'|None }
         """
         import pandas as _pd
-        from datetime import time as _time
         if _pd.isna(val):
             return None
         s = str(val).strip()
-        if not s or s.lower() in {"-", "na", "n/a", "none", "0"}:
+        if not s or s.lower() in {"-", "na", "n/a", "none"}:
             return None
-        # integer id
-        try:
-            tid = int(s)
-            return {"timeslot_id": tid}
-        except Exception:
-            pass
-        # pattern "start-end [type]"
         import re
+
+        # Slot label formats:
+        # - Theory: 1..7 (preferred), 0..6 (legacy -> shifted to 1..7)
+        # - Lab: 1L..4L (preferred), 0L..3L (legacy -> shifted to 1L..4L)
+        m = re.fullmatch(r"(\d+)\s*([lL])?", s)
+        if m:
+            raw_num = int(m.group(1))
+            suffix = m.group(2)
+            if suffix:
+                # Lab slot label
+                if 0 <= raw_num <= 3:
+                    return {"slot_position": raw_num + 1, "slot_type": "lab"}
+                if 1 <= raw_num <= 4:
+                    return {"slot_position": raw_num, "slot_type": "lab"}
+            else:
+                # Plain numeric slot label; slot type can be inferred later from subject type.
+                if 0 <= raw_num <= 6:
+                    return {"slot_position": raw_num + 1, "slot_type": None}
+                if 1 <= raw_num <= 7:
+                    return {"slot_position": raw_num, "slot_type": None}
+                # Backward compatibility: treat larger plain integers as DB ids
+                if raw_num > 7:
+                    return {"timeslot_id": raw_num}
+
+        # pattern "start-end [type]"
         parts = re.split(r"\s*(?:-|to|–|—)\s*", s, maxsplit=1)
         if len(parts) == 2:
             start_s, rest = parts[0], parts[1]
@@ -93,8 +114,13 @@ class ExcelImporter:
         return None
     @staticmethod
     def _parse_bool(val) -> bool:
+        """Parse boolean values including common lab indicators."""
+        import pandas as pd
+        if pd.isna(val):
+            return False
         s = str(val).strip().lower()
-        return s in {"1", "true", "yes", "y", "t"}
+        # Support: 1, true, yes, y, t, lab, l
+        return s in {"1", "true", "yes", "y", "t", "lab", "l"}
 
     @staticmethod
     def _parse_day(val) -> int:
@@ -183,12 +209,19 @@ class ExcelImporter:
             for _, row in roadmap.iterrows():
                 sem, _ = Semester.objects.get_or_create(number=int(row["semester"]))
 
-                # Subject
+                # Subject - parse is_lab with better error handling
+                is_lab_val = row["is_lab"]
+                is_lab = self._parse_bool(is_lab_val)
+                
+                # Strip whitespace from course_code and course_name to avoid mismatches
+                course_code = str(row["course_code"]).strip()
+                course_name = str(row["course_name"]).strip()
+                
                 subj, _ = Subject.objects.get_or_create(
-                    code=row["course_code"],
+                    code=course_code,
                     defaults={
-                        "name": row["course_name"],
-                        "is_lab": self._parse_bool(row["is_lab"]),
+                        "name": course_name,
+                        "is_lab": is_lab,
                         "times_needed": int(row["times_needed"])
                     }
                 )
@@ -203,8 +236,9 @@ class ExcelImporter:
                 if rt not in ("theory", "lab"):
                     raise ExcelImportError(f"Invalid room type: {r['room_type']}")
 
+                room_name = str(r["room_name"]).strip()
                 Room.objects.get_or_create(
-                    name=r["room_name"],
+                    name=room_name,
                     room_type=rt
                 )
 
@@ -215,7 +249,14 @@ class ExcelImporter:
                 raise ExcelImportError("StudentCapacity sheet columns: semester, student_count")
 
             for _, s in sc_df.iterrows():
-                sem = Semester.objects.get(number=int(s["semester"]))
+                sem_num = int(s["semester"])
+                try:
+                    sem = Semester.objects.get(number=sem_num)
+                except Semester.DoesNotExist:
+                    raise ExcelImportError(
+                        f"StudentCapacity sheet references Semester {sem_num}, but it doesn't exist in the Roadmap sheet. "
+                        f"Please add courses for Semester {sem_num} to the Roadmap sheet first."
+                    )
                 StudentCapacity.objects.update_or_create(
                     semester=sem,
                     defaults={"student_count": int(s["student_count"])}
@@ -234,8 +275,10 @@ class ExcelImporter:
             # Link every section of a semester to all subjects listed for that semester
             # so the scheduler can derive semester_courses_map from SectionSubject
             for sem in Semester.objects.all():
+                # Strip course codes before lookup to match stripped codes from import
+                course_codes = [str(code).strip() for code in roadmap.loc[roadmap["semester"] == sem.number, "course_code"].tolist()]
                 sem_subjects = Subject.objects.filter(
-                    code__in=roadmap.loc[roadmap["semester"] == sem.number, "course_code"].tolist()
+                    code__in=course_codes
                 ).distinct()
                 for sec in Section.objects.filter(semester=sem):
                     for subj in sem_subjects:
@@ -357,7 +400,7 @@ class ExcelImporter:
                         room = Room.objects.create(name=room_name, room_type="lab", capacity=30)
                     SpecialLab.objects.get_or_create(subject=subj, room=room)
 
-            # ========== 7️⃣ Cohort File ==========
+                # ========== 7️⃣ Synergy File (Cohort-compatible) ==========
             if self.cohort_excel:
                 cohort_df = pd.read_excel(self.cohort_excel)
                 # Normalize and map common aliases
@@ -389,20 +432,31 @@ class ExcelImporter:
 
                 base_req = {"cohort_semester", "course_code", "section", "capacity"}
                 if not base_req.issubset(cohort_df.columns):
-                    raise ExcelImportError(f"Cohort file must contain {base_req} plus either 'day' or any of mon..sat. Found: {list(cohort_df.columns)}")
+                    raise ExcelImportError(f"Synergy file must contain {base_req} plus either 'day' or any of mon..sat. Found: {list(cohort_df.columns)}")
 
                 if not has_day and not day_cols:
-                    raise ExcelImportError("Cohort file must include either a 'day' column or daily columns like mon,tue,wed,thu,fri,sat")
+                    raise ExcelImportError("Synergy file must include either a 'day' column or daily columns like mon,tue,wed,thu,fri,sat")
 
-                def resolve_timeslot(day_idx, cell_value, row_ctx):
+                def resolve_timeslot(day_idx, cell_value, row_ctx, default_slot_type: str | None = None):
                     parsed = ExcelImporter._parse_cohort_cell(cell_value)
                     if not parsed:
                         return None
+                    if "slot_position" in parsed:
+                        slot_pos = int(parsed["slot_position"])
+                        slot_type = parsed.get("slot_type") or default_slot_type or "theory"
+                        day_qs = TimeSlot.objects.filter(day=day_idx, slot_type=slot_type).order_by("start_time", "end_time")
+                        day_slots = list(day_qs)
+                        if slot_pos < 1 or slot_pos > len(day_slots):
+                            raise ExcelImportError(
+                                f"Synergy input references invalid slot label '{cell_value}' for day index {day_idx} and type '{slot_type}'. "
+                                f"Available {slot_type} slots: 1..{len(day_slots)}"
+                            )
+                        return day_slots[slot_pos - 1]
                     if "timeslot_id" in parsed:
                         try:
                             return TimeSlot.objects.get(id=int(parsed["timeslot_id"]))
                         except Exception:
-                            raise ExcelImportError(f"Cohort references unknown TimeSlot id {parsed['timeslot_id']}")
+                            raise ExcelImportError(f"Synergy input references unknown TimeSlot id {parsed['timeslot_id']}")
                     st = parsed["start"]
                     en = parsed["end"]
                     stype = parsed.get("slot_type")
@@ -412,17 +466,24 @@ class ExcelImporter:
                     ts = qs.first()
                     if not ts:
                         raise ExcelImportError(
-                            f"Cohort row could not resolve a TimeSlot with Day={day_idx}, Start={st}, End={en}{' ' + stype if stype else ''}. Check TimeSlots sheet."
+                            f"Synergy row could not resolve a TimeSlot with Day={day_idx}, Start={st}, End={en}{' ' + stype if stype else ''}. Check TimeSlots sheet."
                         )
                     return ts
 
                 for _, c in cohort_df.iterrows():
-                    sem = Semester.objects.get(number=int(c["cohort_semester"]))
+                    sem_num = int(c["cohort_semester"])
+                    try:
+                        sem = Semester.objects.get(number=sem_num)
+                    except Semester.DoesNotExist:
+                        raise ExcelImportError(
+                            f"Synergy sheet references Semester {sem_num}, but it doesn't exist in the Roadmap sheet. "
+                            f"Please add courses for Semester {sem_num} to the Roadmap sheet first."
+                        )
                     code = str(c["course_code"]).strip()
                     try:
                         subj = Subject.objects.get(code=code)
                     except Subject.DoesNotExist:
-                        raise ExcelImportError(f"Cohort references unknown CourseCode '{code}'. Add it to Roadmap first.")
+                        raise ExcelImportError(f"Synergy input references unknown CourseCode '{code}'. Add it to Roadmap first.")
 
                     section_label = str(c["section"]).strip()
                     cap_total = int(c["capacity"])
@@ -446,10 +507,10 @@ class ExcelImporter:
                                 )
                             except TimeSlot.DoesNotExist:
                                 raise ExcelImportError(
-                                    f"Cohort row could not resolve a TimeSlot with Day={c['day']}, Start={c['start']}, End={c['end']}, SlotType={c['slot_type']}. Check TimeSlots sheet."
+                                    f"Synergy row could not resolve a TimeSlot with Day={c['day']}, Start={c['start']}, End={c['end']}, SlotType={c['slot_type']}. Check TimeSlots sheet."
                                 )
                         if ts is None:
-                            raise ExcelImportError("Cohort row could not resolve a TimeSlot by id or by Start/End/SlotType")
+                            raise ExcelImportError("Synergy row could not resolve a TimeSlot by id or by Start/End/SlotType")
 
                         cohort = CohortCourse.objects.create(
                             semester=sem,
@@ -470,11 +531,12 @@ class ExcelImporter:
                     else:
                         # per-day columns: create a CohortCourse per non-empty day cell
                         day_map = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5}
+                        subj_slot_type = "lab" if bool(subj.is_lab) else "theory"
                         for col, d_idx in day_map.items():
                             if col not in day_cols:
                                 continue
                             val = c.get(col)
-                            ts = resolve_timeslot(d_idx, val, c)
+                            ts = resolve_timeslot(d_idx, val, c, default_slot_type=subj_slot_type)
                             if not ts:
                                 continue
                             cohort = CohortCourse.objects.create(

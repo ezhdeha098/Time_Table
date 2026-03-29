@@ -1,0 +1,190 @@
+================================================================================
+                    QUICK START CHEAT SHEET
+                    (For experienced users)
+================================================================================
+
+SETUP (First time only)
+-----------------------
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+STARTUP (Every time)
+--------------------
+Terminal 1:
+  .\.venv\Scripts\Activate.ps1
+  python backend/manage.py runserver
+
+Terminal 2:
+  cd frontend
+  npm run dev
+
+Open browser: http://localhost:5173/
+
+
+NGROK DEPLOY (Expose app on public URL)
+----------------------------------------
+Prerequisite (one-time):
+  1) Install ngrok from https://ngrok.com/download
+  2) Connect your account token:
+     ngrok config add-authtoken <YOUR_NGROK_TOKEN>
+
+Run app locally first:
+Terminal 1:
+  .\.venv\Scripts\Activate.ps1
+  python backend/manage.py runserver 0.0.0.0:8000
+
+Terminal 2:
+  cd frontend
+  npm run dev:ngrok
+
+Expose frontend (recommended):
+Terminal 3:
+  ngrok http 5173
+
+Share the HTTPS URL ngrok prints (for example: https://xxxx-xx-xx-xx-xx.ngrok-free.app)
+
+Notes:
+  - API requests still work because frontend uses relative /api and Vite proxies to backend.
+  - Keep all three terminals running while the public URL is in use.
+
+If you see CSP/Permissions-Policy errors mentioning ngrok.com or cdn.ngrok.com:
+  - You are on the ngrok browser warning page (interstitial), not your app.
+  - Confirm tunnel target:
+      curl http://127.0.0.1:4040/api/tunnels
+    It should show: addr = http://localhost:5173
+  - Quick verification (PowerShell):
+      $u=(Invoke-RestMethod http://127.0.0.1:4040/api/tunnels).tunnels[0].public_url
+      iwr $u -Headers @{"ngrok-skip-browser-warning"="true"} -UseBasicParsing
+  - If browser cannot load ngrok warning assets (network/proxy block), try another network/VPN
+    or use a different tunnel provider for browser demos.
+
+
+EXCEL FILE REQUIREMENTS
+-----------------------
+Filename: academic_data.xlsx
+
+REQUIRED SHEETS:
+
+1. Roadmap:
+   - semester (number)
+   - course_code (e.g., CS101)
+   - course_name (e.g., Programming Fundamentals)
+   - is_lab (0=theory, 1=lab)
+   - times_needed (sessions per week, usually 1 or 2)
+
+2. Rooms:
+   - room_name (unique)
+   - room_type (theory or lab)
+   - capacity (number)
+
+3. StudentCapacity:
+   - semester (number)
+   - student_count (number)
+
+OPTIONAL SHEETS:
+   - Electives (semester, course_code, course_name, is_lab, capacity)
+   - SpecialLabs (course_code, required_room_type)
+
+
+TEACHER ASSIGNMENT FILE
+-----------------------
+Filename: teacher_assignment.xlsx
+
+Columns:
+  - Teacher Name
+  - Course Code (specific code or "*" for any)
+  - Sections Count (how many sections to assign)
+  - Type (Theory, Lab, or "*" for both)
+
+
+WORKFLOW
+--------
+1. Click "Upload Excel" → select academic_data.xlsx
+2. Click "Run Schedule" → select semesters → continue
+3. (Optional) Click "Run Electives" (if you have electives)
+4. Click "Upload Teacher Preferences" → select teacher_assignment.xlsx
+5. Click "Assign Teachers"
+6. Click "Export Timetable as Excel" → file downloads
+7. Open timetable.xlsx to view results
+
+
+OUTPUT SHEETS
+-------------
+1. Timetable: Detailed list of all classes
+2. Timetable_Pivot: Calendar view (easy to read)
+3. Electives: Elective courses (if applicable)
+4. Teacher Schedule: What each teacher teaches
+
+
+EXPECTED WAIT TIMES
+-------------------
+Upload: 2-5 seconds
+Run Schedule: 1-30 minutes (depends on size)
+Run Electives: 1-5 minutes
+Assign Teachers: 30 seconds - 2 minutes
+Export: 5-10 seconds
+
+
+TIPS
+----
+✓ Start with 1-2 semesters if first time
+✓ Add more rooms if scheduler says "infeasible"
+✓ Check Timetable_Pivot sheet first (most readable)
+✓ For changes, modify Excel and upload again
+✓ Keep PowerShell windows open while running
+
+
+COMMON ISSUES
+-------------
+All rows empty in output? → Did you click "Run Schedule"?
+Teachers not assigned? → Did you upload teacher file and click "Assign"?
+Scheduler says infeasible? → Add more rooms or fewer semesters
+Very slow? → Reduce semesters or add more rooms
+
+Error during upload? → Check column names match exactly
+Cannot connect to server? → Restart PowerShell windows
+
+
+RESTART & CLEAR
+---------------
+To clear all data and start fresh:
+  1. Ctrl+C in each PowerShell
+  2. python backend/manage.py flush (type "yes")
+  3. python backend/manage.py runserver
+  4. npm run dev
+  5. Done
+
+
+================================================================================
+EXAMPLE: 2 SEMESTERS, 2 COURSES EACH, 2 TEACHERS
+================================================================================
+
+academic_data.xlsx - Roadmap:
+semester,course_code,course_name,is_lab,times_needed
+1,CS101,Programming,0,2
+1,CS102,Programming Lab,1,1
+2,CS201,Data Structures,0,2
+2,CS202,DS Lab,1,1
+
+academic_data.xlsx - Rooms:
+room_name,room_type,capacity
+A101,theory,40
+A102,theory,40
+Lab1,lab,25
+
+academic_data.xlsx - StudentCapacity:
+semester,student_count
+1,50
+2,45
+
+teacher_assignment.xlsx:
+Teacher Name,Course Code,Sections Count,Type
+Dr. Ahmed,CS101,1,Theory
+Dr. Ahmed,CS102,1,Lab
+Prof. Sara,CS201,1,Theory
+Prof. Sara,CS202,1,Lab
+
+Should work! Follow the workflow steps above.
+
+================================================================================

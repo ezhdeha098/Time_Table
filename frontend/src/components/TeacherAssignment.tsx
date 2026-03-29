@@ -100,7 +100,7 @@ const TeacherAssignment: React.FC = () => {
           {/* Upload Section */}
           <Box>
             <Typography variant="body2" sx={{ mb: 2 }}>
-              <strong>Step 1:</strong> Upload teacher preferences Excel file
+              <strong>Step 1:</strong> Upload teacher preferences file (Excel or CSV)
             </Typography>
             <Typography variant="caption" sx={{ mb: 2, display: 'block', color: 'text.secondary' }}>
               Expected columns: Teacher Name, Course Code, Sections Count, Type
@@ -111,7 +111,7 @@ const TeacherAssignment: React.FC = () => {
             <Stack direction="row" spacing={2} alignItems="center">
               <Button variant="outlined" component="label">
                 Choose File
-                <input type="file" accept=".xlsx,.xls" hidden onChange={handleFileChange} />
+                <input type="file" accept=".xlsx,.xls,.csv" hidden onChange={handleFileChange} />
               </Button>
               {uploadFile && (
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>

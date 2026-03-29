@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 import type { AxiosProgressEvent } from 'axios';
 import { toast } from '../utils/toast';
@@ -15,14 +15,25 @@ import {
 import UploadIcon from '@mui/icons-material/Upload'
 import DescriptionIcon from '@mui/icons-material/Description'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import { getConstraints } from '../lib/constraints'
 
-const UploadExcel: React.FC = () => {
+interface UploadExcelProps {
+  refreshToken?: number;
+}
+
+const UploadExcel: React.FC<UploadExcelProps> = ({ refreshToken = 0 }) => {
   const [mainFile, setMainFile] = useState<File | null>(null);
   const [cohortFile, setCohortFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number>(0);
   const [message, setMessage] = useState<string>("");
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    setMainFile(null);
+    setCohortFile(null);
+    setProgress(0);
+    setMessage('');
+    setUploading(false);
+  }, [refreshToken]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,19 +56,8 @@ const UploadExcel: React.FC = () => {
         }
       });
   const okMsg = res.data?.message || 'Upload succeeded.'
-  toast.success(okMsg, { description: 'Upload complete' })
-      setMessage(okMsg + ' Running scheduler…');
-      // Auto-run main scheduler with DB-derived inputs
-      const constraints = getConstraints();
-    try {
-        const runRes = await api.post('/run-schedule/', { clear_existing: true, constraints });
-  toast.success('Schedule started', { description: 'The scheduler ran successfully.' })
-        setMessage((prev: string) => (prev ? prev + "\n" : "") + 'Schedule: ' + JSON.stringify(runRes.data));
-      } catch (e: any) {
-  const errMsg = e?.response?.data?.error || e.message
-  toast.error('Schedule failed', { description: errMsg })
-        setMessage((prev: string) => (prev ? prev + "\n" : "") + 'Schedule ERROR: ' + errMsg);
-      }
+  toast.success(okMsg, { description: 'Data imported successfully. You can now run the scheduler.' })
+      setMessage(okMsg);
     } catch (err: any) {
   const msg = err?.response?.data?.error || err.message || 'Upload failed';
   toast.error('Upload failed', { description: msg })
@@ -101,7 +101,7 @@ const UploadExcel: React.FC = () => {
 
           <Stack spacing={1}>
             <Typography variant="body2" fontWeight={600} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <DescriptionIcon fontSize="small" color="disabled" /> Cohort Excel File <Typography component="span" variant="caption" color="text.secondary">(optional)</Typography>
+              <DescriptionIcon fontSize="small" color="disabled" /> Synergy (Cohort-Compatible) File <Typography component="span" variant="caption" color="text.secondary">(optional)</Typography>
             </Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
               <Button variant="outlined" component="label" startIcon={<UploadIcon />} disabled={uploading}>

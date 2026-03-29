@@ -241,7 +241,7 @@ class TeacherAssigner:
 
 def import_teachers_from_excel(excel_file, clear_existing: bool = True) -> Dict:
     """
-    Import teacher preferences from Excel file.
+    Import teacher preferences from Excel or CSV file.
     
     Expected columns:
     - Teacher Name
@@ -250,71 +250,137 @@ def import_teachers_from_excel(excel_file, clear_existing: bool = True) -> Dict:
     - Type (Theory/Lab/* for both)
     
     Args:
-        excel_file: Uploaded file object
+        excel_file: Uploaded file object (Excel or CSV)
         clear_existing: If True, delete existing teachers and preferences first
         
     Returns:
         Dict with import results
     """
     import openpyxl
-    from io import BytesIO
+    import csv
+    from io import BytesIO, StringIO
     
-    # Read Excel file
-    wb = openpyxl.load_workbook(BytesIO(excel_file.read()))
-    ws = wb.active
+    # Determine file type by extension
+    filename = excel_file.name.lower()
+    is_csv = filename.endswith('.csv')
     
-    # Parse header
-    headers = [cell.value for cell in ws[1]]
+    teacher_data = []
     expected = ['Teacher Name', 'Course Code', 'Sections Count', 'Type']
     
-    # Flexible header matching (case-insensitive, strip spaces)
-    header_map = {}
-    for i, h in enumerate(headers):
-        if h:
+    if is_csv:
+        # Handle CSV file
+        try:
+            content = excel_file.read().decode('utf-8')
+        except UnicodeDecodeError:
+            excel_file.seek(0)
+            content = excel_file.read().decode('latin-1')
+        
+        reader = csv.DictReader(StringIO(content))
+        headers = reader.fieldnames or []
+        
+        # Flexible header matching
+        header_map = {}
+        for h in headers:
             h_clean = str(h).strip().lower()
             for exp in expected:
                 if exp.lower() in h_clean or h_clean in exp.lower():
-                    header_map[exp] = i
+                    header_map[exp] = h
                     break
-    
-    missing = [h for h in expected if h not in header_map]
-    if missing:
-        raise TeacherAssignmentError(f"Missing required columns: {', '.join(missing)}")
-    
-    # Parse rows
-    teacher_data = []
-    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        if not any(row):  # Skip empty rows
-            continue
-            
-        try:
-            teacher_name = str(row[header_map['Teacher Name']]).strip()
-            course_code = str(row[header_map['Course Code']]).strip()
-            sections_count = int(row[header_map['Sections Count']])
-            type_str = str(row[header_map['Type']]).strip().lower()
-            
-            # Parse type
-            if type_str in ['theory', 't']:
-                can_theory, can_lab = True, False
-            elif type_str in ['lab', 'l']:
-                can_theory, can_lab = False, True
-            elif type_str in ['*', 'both', 'any']:
-                can_theory, can_lab = True, True
-            else:
-                raise ValueError(f"Invalid Type value: {type_str}")
-            
-            teacher_data.append({
-                'name': teacher_name,
-                'course_code': course_code,
-                'sections_count': sections_count,
-                'can_theory': can_theory,
-                'can_lab': can_lab,
-            })
-        except Exception as e:
-            raise TeacherAssignmentError(f"Error parsing row {row_idx}: {str(e)}")
+        
+        missing = [h for h in expected if h not in header_map]
+        if missing:
+            raise TeacherAssignmentError(f"Missing required columns: {', '.join(missing)}")
+        
+        # Parse CSV rows
+        for row_idx, row in enumerate(reader, start=2):
+            if not any(row.values()):  # Skip empty rows
+                continue
+                
+            try:
+                teacher_name = str(row[header_map['Teacher Name']]).strip()
+                course_code = str(row[header_map['Course Code']]).strip()
+                sections_count = int(row[header_map['Sections Count']])
+                type_str = str(row[header_map['Type']]).strip().lower()
+                
+                # Parse type
+                if type_str in ['theory', 't']:
+                    can_theory, can_lab = True, False
+                elif type_str in ['lab', 'l']:
+                    can_theory, can_lab = False, True
+                elif type_str in ['*', 'both', 'any']:
+                    can_theory, can_lab = True, True
+                else:
+                    raise ValueError(f"Invalid Type value: {type_str}")
+                
+                teacher_data.append({
+                    'name': teacher_name,
+                    'course_code': course_code,
+                    'sections_count': sections_count,
+                    'can_theory': can_theory,
+                    'can_lab': can_lab,
+                })
+            except Exception as e:
+                raise TeacherAssignmentError(f"Error parsing row {row_idx}: {str(e)}")
+    else:
+        # Handle Excel file (existing logic)
+        wb = openpyxl.load_workbook(BytesIO(excel_file.read()))
+        ws = wb.active
+        
+        # Parse header
+        headers = [cell.value for cell in ws[1]]
+        
+        # Flexible header matching (case-insensitive, strip spaces)
+        header_map = {}
+        for i, h in enumerate(headers):
+            if h:
+                h_clean = str(h).strip().lower()
+                for exp in expected:
+                    if exp.lower() in h_clean or h_clean in exp.lower():
+                        header_map[exp] = i
+                        break
+        
+        missing = [h for h in expected if h not in header_map]
+        if missing:
+            raise TeacherAssignmentError(f"Missing required columns: {', '.join(missing)}")
+        
+        # Parse rows
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):  # Skip empty rows
+                continue
+                
+            try:
+                teacher_name = str(row[header_map['Teacher Name']]).strip()
+                course_code = str(row[header_map['Course Code']]).strip()
+                sections_count = int(row[header_map['Sections Count']])
+                type_str = str(row[header_map['Type']]).strip().lower()
+                
+                # Parse type
+                if type_str in ['theory', 't']:
+                    can_theory, can_lab = True, False
+                elif type_str in ['lab', 'l']:
+                    can_theory, can_lab = False, True
+# Parse type
+                if type_str in ['theory', 't']:
+                    can_theory, can_lab = True, False
+                elif type_str in ['lab', 'l']:
+                    can_theory, can_lab = False, True
+                elif type_str in ['*', 'both', 'any']:
+                    can_theory, can_lab = True, True
+                else:
+                    raise ValueError(f"Invalid Type value: {type_str}")
+                
+                teacher_data.append({
+                    'name': teacher_name,
+                    'course_code': course_code,
+                    'sections_count': sections_count,
+                    'can_theory': can_theory,
+                    'can_lab': can_lab,
+                })
+            except Exception as e:
+                raise TeacherAssignmentError(f"Error parsing row {row_idx}: {str(e)}")
     
     if not teacher_data:
-        raise TeacherAssignmentError("No valid teacher data found in Excel file")
+        raise TeacherAssignmentError("No valid teacher data found in file")
     
     # Save to database
     with transaction.atomic():

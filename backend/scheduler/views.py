@@ -1,6 +1,7 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, viewsets
+import threading
 from .serializers import (
     ExcelUploadSerializer,
     SemesterSerializer,
@@ -35,11 +36,22 @@ from .models import (
     SpecialLab,
     Teacher,
     TeacherPreference,
+    CohortCourse,
+    CohortSubSection,
+    ScheduleRun,
 )
 from .services.excel_importer import ExcelImporter, ExcelImportError
 from .services.scheduler_runner import run_main_schedule, run_electives
-from .services.exporter import export_timetable_xlsx
+from .services.exporter import export_timetable_xlsx, export_timetable_synergy_csv
 from django.http import HttpResponse
+
+# Global scheduler status tracker
+_scheduler_status = {
+    'is_running': False,
+    'type': None,  # 'main' or 'electives'
+    'start_time': None,
+}
+_scheduler_lock = threading.Lock()
 
 class UploadExcelView(APIView):
     def post(self, request):
@@ -124,34 +136,114 @@ class SpecialLabViewSet(viewsets.ModelViewSet):
 
 class RunScheduleView(APIView):
     def post(self, request):
-        serializer = RunScheduleRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        global _scheduler_status
+        
+        # Check if already running
+        with _scheduler_lock:
+            if _scheduler_status['is_running']:
+                return Response({
+                    'status': 'error',
+                    'message': f'Scheduler is already running ({_scheduler_status["type"]} schedule)'
+                }, status=status.HTTP_409_CONFLICT)
+            
+            # Mark as running
+            _scheduler_status['is_running'] = True
+            _scheduler_status['type'] = 'main'
+            from datetime import datetime
+            _scheduler_status['start_time'] = datetime.now().isoformat()
+        
+        try:
+            serializer = RunScheduleRequestSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
 
-        data = serializer.validated_data
-        result = run_main_schedule(
-            selected_semesters=data.get("selected_semesters"),
-            section_size=data.get("section_size", 50),
-            program_code=data.get("program_code", "A"),
-            enable_cohort=data.get("enable_cohort", False),
-            clear_existing=data.get("clear_existing", True),
-            constraints=data.get("constraints"),
-        )
-        status_code = status.HTTP_200_OK if result.get("status") in ("ok", "no-change") else status.HTTP_409_CONFLICT
-        return Response(result, status=status_code)
+            data = serializer.validated_data
+            
+            def run_in_background():
+                global _scheduler_status
+                try:
+                    run_main_schedule(
+                        selected_semesters=data.get("selected_semesters"),
+                        section_size=data.get("section_size", 50),
+                        program_code=data.get("program_code", "A"),
+                        enable_cohort=data.get("enable_cohort", False),
+                        clear_existing=data.get("clear_existing", True),
+                        constraints=data.get("constraints"),
+                    )
+                finally:
+                    with _scheduler_lock:
+                        _scheduler_status['is_running'] = False
+                        _scheduler_status['type'] = None
+                        _scheduler_status['start_time'] = None
+            
+            # Start background thread
+            thread = threading.Thread(target=run_in_background, daemon=True)
+            thread.start()
+            
+            return Response({
+                'status': 'started',
+                'message': 'Schedule generation started in background'
+            }, status=status.HTTP_202_ACCEPTED)
+        except Exception as e:
+            # If error before thread starts, reset status
+            with _scheduler_lock:
+                _scheduler_status['is_running'] = False
+                _scheduler_status['type'] = None
+                _scheduler_status['start_time'] = None
+            raise
 
 
 class RunElectivesView(APIView):
     def post(self, request):
-        serializer = RunElectivesRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        result = run_electives(
-            theory_needed=data.get("theory_needed", 2),
-            lab_needed=data.get("lab_needed", 1),
-            clear_existing=data.get("clear_existing", True),
-        )
-        status_code = status.HTTP_200_OK if result.get("status") in ("ok", "no-change") else status.HTTP_409_CONFLICT
-        return Response(result, status=status_code)
+        global _scheduler_status
+        
+        # Check if already running
+        with _scheduler_lock:
+            if _scheduler_status['is_running']:
+                return Response({
+                    'status': 'error',
+                    'message': f'Scheduler is already running ({_scheduler_status["type"]} schedule)'
+                }, status=status.HTTP_409_CONFLICT)
+            
+            # Mark as running
+            _scheduler_status['is_running'] = True
+            _scheduler_status['type'] = 'electives'
+            from datetime import datetime
+            _scheduler_status['start_time'] = datetime.now().isoformat()
+        
+        try:
+            serializer = RunElectivesRequestSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            data = serializer.validated_data
+            
+            def run_in_background():
+                global _scheduler_status
+                try:
+                    run_electives(
+                        theory_needed=data.get("theory_needed", 2),
+                        lab_needed=data.get("lab_needed", 1),
+                        clear_existing=data.get("clear_existing", True),
+                    )
+                finally:
+                    with _scheduler_lock:
+                        _scheduler_status['is_running'] = False
+                        _scheduler_status['type'] = None
+                        _scheduler_status['start_time'] = None
+            
+            # Start background thread
+            thread = threading.Thread(target=run_in_background, daemon=True)
+            thread.start()
+            
+            return Response({
+                'status': 'started',
+                'message': 'Electives generation started in background'
+            }, status=status.HTTP_202_ACCEPTED)
+        except Exception as e:
+            # If error before thread starts, reset status
+            with _scheduler_lock:
+                _scheduler_status['is_running'] = False
+                _scheduler_status['type'] = None
+                _scheduler_status['start_time'] = None
+            raise
 
 
 class ExportTimetableView(APIView):
@@ -162,11 +254,47 @@ class ExportTimetableView(APIView):
         return resp
 
 
+class ExportSynergyCSVView(APIView):
+    """Export timetable in cohort CSV format for Synergy re-import."""
+    def get(self, request):
+        content = export_timetable_synergy_csv()
+        resp = HttpResponse(content, content_type="text/csv")
+        resp["Content-Disposition"] = 'attachment; filename="timetable_synergy.csv"'
+        return resp
+
+
+class ClearAllView(APIView):
+    """Clear all data from the database to start fresh."""
+    def post(self, request):
+        try:
+            # Delete in proper order to avoid foreign key constraints
+            TimetableSlot.objects.all().delete()
+            ElectiveSlot.objects.all().delete()
+            ElectiveConfig.objects.all().delete()
+            CohortSubSection.objects.all().delete()
+            CohortCourse.objects.all().delete()
+            SectionSubject.objects.all().delete()
+            TeacherPreference.objects.all().delete()
+            Teacher.objects.all().delete()
+            Section.objects.all().delete()
+            Subject.objects.all().delete()
+            StudentCapacity.objects.all().delete()
+            Semester.objects.all().delete()
+            Room.objects.all().delete()
+            TimeSlot.objects.all().delete()
+            SpecialLab.objects.all().delete()
+            ScheduleRun.objects.all().delete()
+            
+            return Response({"message": "All data cleared successfully"})
+        except Exception as e:
+            return Response({"error": str(e)}, status=500)
+
+
 class PlanSummaryView(APIView):
     """Compute required vs available slot summary akin to Streamlit app.
     Optional query params:
       - selected_semesters: comma-separated list of ints
-      - enable_cohort: bool
+            - enable_cohort: bool (Synergy reservations)
       - include_existing: bool (default true) whether to consider current allocations
     """
     def get(self, request):
@@ -234,7 +362,7 @@ class PlanSummaryView(APIView):
         # Courses map (by subjects linked to sections in sem)
         semester_courses_map = _build_semester_courses_map(selected_semesters)
 
-        # Build cohort present set if enabled
+        # Build Synergy reservation present set if enabled
         cohort_present = set()
         if enable_cohort:
             from .models import CohortCourse
@@ -335,6 +463,14 @@ class UploadTeachersView(APIView):
             return Response({'error': str(e)}, status=400)
         except Exception as e:
             return Response({'error': str(e)}, status=500)
+
+
+class SchedulerStatusView(APIView):
+    """Get current scheduler status"""
+    def get(self, request):
+        global _scheduler_status
+        with _scheduler_lock:
+            return Response(_scheduler_status.copy())
 
 
 class AssignTeachersView(APIView):
