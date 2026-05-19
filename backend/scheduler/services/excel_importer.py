@@ -19,6 +19,72 @@ class ExcelImporter:
         self.main_excel = main_excel
         self.cohort_excel = cohort_excel
 
+    @staticmethod
+    def _reset_file_pointer(uploaded_file):
+        if hasattr(uploaded_file, "seek"):
+            uploaded_file.seek(0)
+
+    def _read_cohort_sheet(self, sheet_name, required=False) -> pd.DataFrame | None:
+        """Read a specific sheet from the cohort file, with fallback for CSV."""
+        if not self.cohort_excel:
+            return None if not required else self._raise("Cohort file is missing")
+        
+        file_obj = self.cohort_excel
+        try:
+            self._reset_file_pointer(file_obj)
+            return pd.read_excel(file_obj, sheet_name=sheet_name)
+        except Exception as excel_error:
+            if required:
+                raise ExcelImportError(f"Unable to read sheet '{sheet_name}' from cohort file: {excel_error}")
+            return None
+
+    def _read_cohort_dataframe(self) -> pd.DataFrame:
+        """Read cohort upload as CSV or Excel with format auto-detection."""
+        if not self.cohort_excel:
+            raise ExcelImportError("Cohort file is missing")
+
+        file_obj = self.cohort_excel
+        file_name = str(getattr(file_obj, "name", "")).lower()
+        content_type = str(getattr(file_obj, "content_type", "")).lower()
+
+        looks_like_csv = file_name.endswith(".csv") or "csv" in content_type
+
+        def read_excel_cohort(preferred_sheets=None):
+            self._reset_file_pointer(file_obj)
+            xls = pd.ExcelFile(file_obj)
+            sheet_names = list(xls.sheet_names)
+
+            candidates = preferred_sheets or []
+            for sheet_name in candidates:
+                if sheet_name in sheet_names:
+                    return pd.read_excel(xls, sheet_name=sheet_name)
+
+            # Fall back to the first sheet only if no preferred cohort sheet exists.
+            return pd.read_excel(xls, sheet_name=sheet_names[0])
+
+        # Prefer CSV parser when extension/content-type indicates CSV.
+        if looks_like_csv:
+            try:
+                self._reset_file_pointer(file_obj)
+                return pd.read_csv(file_obj)
+            except Exception as csv_error:
+                # Fallback: try Excel in case extension/content-type is wrong.
+                try:
+                    self._reset_file_pointer(file_obj)
+                    return pd.read_excel(file_obj)
+                except Exception:
+                    raise ExcelImportError(f"Unable to parse cohort file as CSV or Excel: {csv_error}")
+
+        # Default path: try Excel first, then fallback to CSV.
+        try:
+            return read_excel_cohort(preferred_sheets=["SynergyCohort", "Cohort", "Sheet1"])
+        except Exception as excel_error:
+            try:
+                self._reset_file_pointer(file_obj)
+                return pd.read_csv(file_obj)
+            except Exception:
+                raise ExcelImportError(f"Unable to parse cohort file as Excel or CSV: {excel_error}")
+
     # ---------- helpers ----------
     @staticmethod
     def _normalize_columns(df: pd.DataFrame, aliases: dict | None = None) -> pd.DataFrame:
@@ -402,13 +468,49 @@ class ExcelImporter:
 
                 # ========== 7️⃣ Synergy File (Cohort-compatible) ==========
             if self.cohort_excel:
-                cohort_df = pd.read_excel(self.cohort_excel)
+                # First, try to import Roadmap and StudentCapacity from the cohort file if present
+                # This handles the case where the cohort file is a self-contained export with all sheets
+                try:
+                    cohort_roadmap = self._read_cohort_sheet("Roadmap", required=False)
+                    if cohort_roadmap is not None:
+                        # Import roadmap from cohort file
+                        for _, row in cohort_roadmap.iterrows():
+                            sem, _ = Semester.objects.get_or_create(number=int(row.get("semester", row.get("Semester"))))
+                            is_lab_val = row.get("is_lab", row.get("IsLab", "no"))
+                            is_lab = self._parse_bool(is_lab_val)
+                            course_code = str(row.get("course_code", row.get("CourseCode", ""))).strip()
+                            course_name = str(row.get("course_name", row.get("CourseName", course_code))).strip()
+                            times_needed = int(row.get("times_needed", row.get("TimesNeeded", 1)))
+                            
+                            if course_code:
+                                subj, _ = Subject.objects.get_or_create(
+                                    code=course_code,
+                                    defaults={"name": course_name, "is_lab": is_lab, "times_needed": times_needed}
+                                )
+                except Exception:
+                    pass  # Roadmap sheet not found in cohort file, which is fine
+                
+                try:
+                    cohort_capacity = self._read_cohort_sheet("StudentCapacity", required=False)
+                    if cohort_capacity is not None:
+                        # Import student capacity from cohort file
+                        for _, row in cohort_capacity.iterrows():
+                            sem_num = int(row.get("semester", row.get("Semester")))
+                            sem, _ = Semester.objects.get_or_create(number=sem_num)
+                            StudentCapacity.objects.update_or_create(
+                                semester=sem,
+                                defaults={"student_count": int(row.get("student_count", row.get("StudentCount", 50)))}
+                            )
+                except Exception:
+                    pass  # StudentCapacity sheet not found in cohort file, which is fine
+                
+                cohort_df = self._read_cohort_dataframe()
                 # Normalize and map common aliases
                 cohort_df = self._normalize_columns(
                     cohort_df,
                     aliases={
                         "cohort_semester": ["cohortsemester", "semester", "sem", "sem_no", "semnumber", "sem_number"],
-                        "course_code": ["coursecode", "code", "subject_code", "subjectcode", "course"],
+                        "course_code": ["coursecode", "code", "subject_code", "subjectcode", "course", "subject"],
                         "section": ["cohort_section", "cohortsection", "cohort", "section_label", "sectionlabel", "section_name"],
                         "capacity": ["cap", "size", "count", "student_count"],
                         "day": ["weekday", "day_of_week", "weekday_index"],
@@ -430,7 +532,11 @@ class ExcelImporter:
                 has_day = "day" in cohort_df.columns
                 day_cols = [c for c in ["mon", "tue", "wed", "thu", "fri", "sat"] if c in cohort_df.columns]
 
-                base_req = {"cohort_semester", "course_code", "section", "capacity"}
+                # Capacity may be absent in timetable-style exports; default to 50 in that case.
+                if "capacity" not in cohort_df.columns:
+                    cohort_df["capacity"] = 50
+
+                base_req = {"cohort_semester", "course_code", "section"}
                 if not base_req.issubset(cohort_df.columns):
                     raise ExcelImportError(f"Synergy file must contain {base_req} plus either 'day' or any of mon..sat. Found: {list(cohort_df.columns)}")
 
@@ -476,17 +582,44 @@ class ExcelImporter:
                         sem = Semester.objects.get(number=sem_num)
                     except Semester.DoesNotExist:
                         raise ExcelImportError(
-                            f"Synergy sheet references Semester {sem_num}, but it doesn't exist in the Roadmap sheet. "
-                            f"Please add courses for Semester {sem_num} to the Roadmap sheet first."
+                            f"Synergy sheet references Semester {sem_num}, which does not exist. "
+                            f"Ensure the Roadmap sheet in the Synergy file includes all required semesters or add courses for Semester {sem_num} to the Roadmap first."
                         )
+                    
                     code = str(c["course_code"]).strip()
-                    try:
-                        subj = Subject.objects.get(code=code)
-                    except Subject.DoesNotExist:
-                        raise ExcelImportError(f"Synergy input references unknown CourseCode '{code}'. Add it to Roadmap first.")
+                    subj = Subject.objects.filter(code=code).first()
+                    parts = []
+                    if subj is None:
+                        import re
 
+                        # Accept combined codes like "CE445L/CE446L" by trying parts first.
+                        parts = [p.strip() for p in re.split(r"[/\\,;|&]+", code) if p and p.strip()]
+                        for part in parts:
+                            subj = Subject.objects.filter(code=part).first()
+                            if subj is not None:
+                                break
+
+                    if subj is None:
+                        raise ExcelImportError(
+                            f"Synergy sheet references CourseCode '{code}', which does not exist in Roadmap. "
+                            f"For combined codes, at least one component (split by '/') must exist in Roadmap."
+                        )
+                    
+                    # Ensure sections exist for this semester (solver needs them for variable generation)
                     section_label = str(c["section"]).strip()
-                    cap_total = int(c["capacity"])
+                    sec, _ = Section.objects.get_or_create(semester=sem, name=section_label)
+                    
+                    # Link the Synergy subject to ALL sections in this semester
+                    # so the scheduler can find the course and build constraint variables properly
+                    for semester_section in Section.objects.filter(semester=sem):
+                        SectionSubject.objects.get_or_create(section=semester_section, subject=subj)
+
+                    try:
+                        cap_total = int(c["capacity"])
+                        if cap_total <= 0:
+                            cap_total = 50
+                    except Exception:
+                        cap_total = 50
 
                     if has_day:
                         ts = None

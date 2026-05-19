@@ -106,7 +106,7 @@ const UploadExcel: React.FC<UploadExcelProps> = ({ refreshToken = 0 }) => {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
               <Button variant="outlined" component="label" startIcon={<UploadIcon />} disabled={uploading}>
                 Choose file
-                <input hidden type="file" accept=".xlsx,.xls" onChange={(e) => setCohortFile(e.target.files?.[0] ?? null)} />
+                <input hidden type="file" accept=".xlsx,.xls,.csv" onChange={(e) => setCohortFile(e.target.files?.[0] ?? null)} />
               </Button>
               {cohortFile && (
                 <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }} color="text.secondary">

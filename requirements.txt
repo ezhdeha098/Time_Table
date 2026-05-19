@@ -5,6 +5,8 @@ ortools==9.9.3963      # OR-Tools for CP-SAT
 pandas==2.2.2
 openpyxl==3.1.5
 streamlit>=1.0
+psycopg2-binary>=2.9
+dj-database-url>=1.0.0
 
 
 

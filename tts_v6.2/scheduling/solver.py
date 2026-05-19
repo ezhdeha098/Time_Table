@@ -67,7 +67,7 @@ def schedule_timetable(
 
     lab_rooms = [lr.strip() for lr in lab_rooms]
     normal_labs = [lr for lr in lab_rooms if lr not in all_special_labs]
-    combined_labs = list(set(normal_labs) | all_special_labs)
+    combined_labs = normal_labs + [lab for lab in all_special_labs if lab not in normal_labs]
 
     # 3) Basic usage checks (theory/lab needed vs. available)
     theory_used = 0
@@ -352,7 +352,7 @@ def schedule_timetable(
                 csec_name = csec_data["cohort_section"]
                 ccap = csec_data["capacity"]
                 usage_expr = [
-                    assigned_cohort_sec[(normal_sec, ccode, csec_name)] * 50
+                    assigned_cohort_sec[(normal_sec, ccode, csec_name)] * section_size
                     for normal_sec in semester_sections_map2[csem]
                     if (normal_sec, ccode, csec_name) in assigned_cohort_sec
                 ]
@@ -467,7 +467,7 @@ def schedule_timetable(
 
     # 11) At most 5 days used per section
     day_in_use = {}
-    BIG_M = 999
+    BIG_M_DAYSPAN = 999
     for sec in all_sections:
         for d in DAYS:
             day_in_use[(sec, d)] = model.NewBoolVar(f"day_in_use_{sec}_{d}")
@@ -495,7 +495,7 @@ def schedule_timetable(
                                 if av is not None:
                                     normal_vars.append(av)
                 model.Add(sum(normal_vars) >= day_in_use[(sec, d)])
-                model.Add(sum(normal_vars) <= BIG_M * day_in_use[(sec, d)])
+                model.Add(sum(normal_vars) <= BIG_M_DAYSPAN * day_in_use[(sec, d)])
 
     if enable_cohort and cohort_map:
         for sem in selected_semesters:
@@ -662,6 +662,8 @@ def schedule_timetable(
     # Combine normal and cohort slot usage
     has_theory = {}
     has_lab = {}
+    has_theory_active = {}
+    has_lab_active = {}
     for sec in all_sections:
         for d in DAYS:
             for t in THEORY_TIMESLOTS:
@@ -670,16 +672,24 @@ def schedule_timetable(
                 if enable_cohort and cohort_map:
                     has_theory[(sec, d, t)] = model.NewIntVar(0, 2, f'has_theory_{sec}_{d}_{t}')
                     model.Add(has_theory[(sec, d, t)] == has_normal_theory[(sec, d, t)] + has_cohort_theory[(sec, d, t)])
+                    has_theory_active[(sec, d, t)] = model.NewBoolVar(f'has_theory_active_{sec}_{d}_{t}')
+                    model.Add(has_theory[(sec, d, t)] >= 1).OnlyEnforceIf(has_theory_active[(sec, d, t)])
+                    model.Add(has_theory[(sec, d, t)] == 0).OnlyEnforceIf(has_theory_active[(sec, d, t)].Not())
                 else:
                     has_theory[(sec, d, t)] = model.NewBoolVar(f'has_theory_{sec}_{d}_{t}')
                     model.Add(has_theory[(sec, d, t)] == has_normal_theory[(sec, d, t)])
+                    has_theory_active[(sec, d, t)] = has_theory[(sec, d, t)]
             for ls in LAB_SLOTS:
                 if enable_cohort and cohort_map:
                     has_lab[(sec, d, ls)] = model.NewIntVar(0, 2, f'has_lab_{sec}_{d}_{ls}')
                     model.Add(has_lab[(sec, d, ls)] == has_normal_lab[(sec, d, ls)] + has_cohort_lab[(sec, d, ls)])
+                    has_lab_active[(sec, d, ls)] = model.NewBoolVar(f'has_lab_active_{sec}_{d}_{ls}')
+                    model.Add(has_lab[(sec, d, ls)] >= 1).OnlyEnforceIf(has_lab_active[(sec, d, ls)])
+                    model.Add(has_lab[(sec, d, ls)] == 0).OnlyEnforceIf(has_lab_active[(sec, d, ls)].Not())
                 else:
                     has_lab[(sec, d, ls)] = model.NewBoolVar(f'has_lab_{sec}_{d}_{ls}')
                     model.Add(has_lab[(sec, d, ls)] == has_normal_lab[(sec, d, ls)])
+                    has_lab_active[(sec, d, ls)] = has_lab[(sec, d, ls)]
 
     # Enforce minimum gap between classes on the same day, if requested
     if min_gap_minutes and min_gap_minutes > 0:
@@ -731,9 +741,9 @@ def schedule_timetable(
                 start_var = model.NewIntVar(0, BIG_M, f'theory_start_var_{sec}_{d}_{t}')
                 end_var = model.NewIntVar(0, BIG_M, f'theory_end_var_{sec}_{d}_{t}')
                 model.Add(start_var == theory_start_times[t]).OnlyEnforceIf(has_theory[(sec, d, t)])
-                model.Add(start_var == BIG_M).OnlyEnforceIf(has_theory[(sec, d, t)].Not())
+                model.Add(start_var == BIG_M).OnlyEnforceIf(has_theory_active[(sec, d, t)].Not())
                 model.Add(end_var == theory_end_times[t]).OnlyEnforceIf(has_theory[(sec, d, t)])
-                model.Add(end_var == 0).OnlyEnforceIf(has_theory[(sec, d, t)].Not())
+                model.Add(end_var == 0).OnlyEnforceIf(has_theory_active[(sec, d, t)].Not())
                 theory_start_vars.append(start_var)
                 theory_end_vars.append(end_var)
 
@@ -743,9 +753,9 @@ def schedule_timetable(
                 start_var = model.NewIntVar(0, BIG_M, f'lab_start_var_{sec}_{d}_{ls}')
                 end_var = model.NewIntVar(0, BIG_M, f'lab_end_var_{sec}_{d}_{ls}')
                 model.Add(start_var == lab_start_times[ls]).OnlyEnforceIf(has_lab[(sec, d, ls)])
-                model.Add(start_var == BIG_M).OnlyEnforceIf(has_lab[(sec, d, ls)].Not())
+                model.Add(start_var == BIG_M).OnlyEnforceIf(has_lab_active[(sec, d, ls)].Not())
                 model.Add(end_var == lab_end_times[ls]).OnlyEnforceIf(has_lab[(sec, d, ls)])
-                model.Add(end_var == 0).OnlyEnforceIf(has_lab[(sec, d, ls)].Not())
+                model.Add(end_var == 0).OnlyEnforceIf(has_lab_active[(sec, d, ls)].Not())
                 lab_start_vars.append(start_var)
                 lab_end_vars.append(end_var)
             model.AddMinEquality(min_start, theory_start_vars + lab_start_vars)

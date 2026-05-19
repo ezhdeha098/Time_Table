@@ -1,6 +1,6 @@
-from io import BytesIO, StringIO
+from io import BytesIO
+
 import pandas as pd
-import csv
 
 from ..models import TimetableSlot, ElectiveSlot
 
@@ -117,42 +117,66 @@ def export_timetable_xlsx() -> bytes:
     return bio.getvalue()
 
 
-def export_timetable_synergy_csv() -> bytes:
+def export_timetable_synergy_xlsx() -> bytes:
     """
-    Export the generated timetable in the cohort CSV format for Synergy re-import.
-    
-    Format: CohortSemester, CourseCode, CourseName, Section, Capacity, Mon, Tue, Wed, Thu, Fri, Sat, CohortRoom
-    - CohortSemester: Semester number
-    - CourseCode: Subject code
-    - CourseName: Subject name
-    - Section: Section name
-    - Capacity: Always set to 50 (or derived from section if available)
-    - Mon-Sat: Slot position - Theory: 1-7, Lab: 1L-4L (empty if no class on that day)
-    - CohortRoom: Room name (empty for now)
+    Export a complete, self-contained Synergy workbook including Roadmap and StudentCapacity.
+
+    The Synergy import flow in this project expects an Excel workbook with multiple sheets,
+    not a plain CSV file. The workbook includes:
+        - Roadmap: Semester, CourseCode, CourseName, IsLab, TimesNeeded
+        - StudentCapacity: Semester, StudentCount
+        - SynergyCohort: CohortSemester, CourseCode, CourseName, Section, Capacity, Mon-Sat
     """
     from collections import defaultdict
-    from ..models import TimeSlot
+    from ..models import TimeSlot, Subject, StudentCapacity, Semester, CohortCourse
     
+    # 1. Export Roadmap (all subjects and semesters)
+    roadmap_rows = []
+    for subj in Subject.objects.all().order_by('code'):
+        # Find which semesters have this subject from normal roadmap links and/or cohort links.
+        semester_numbers = set(
+            Semester.objects
+            .filter(section__sectionsubject__subject=subj)
+            .values_list('number', flat=True)
+        )
+        semester_numbers.update(
+            CohortCourse.objects
+            .filter(subject=subj)
+            .values_list('semester__number', flat=True)
+        )
+
+        for sem_num in sorted(semester_numbers):
+            roadmap_rows.append({
+                'Semester': sem_num,
+                'CourseCode': subj.code,
+                'CourseName': subj.name,
+                'IsLab': 'yes' if subj.is_lab else 'no',
+                'TimesNeeded': subj.times_needed,
+            })
+    roadmap_df = pd.DataFrame(roadmap_rows, columns=['Semester', 'CourseCode', 'CourseName', 'IsLab', 'TimesNeeded']) if roadmap_rows else pd.DataFrame(columns=['Semester', 'CourseCode', 'CourseName', 'IsLab', 'TimesNeeded'])
+    
+    # 2. Export StudentCapacity (all semesters)
+    capacity_rows = []
+    for sc in StudentCapacity.objects.select_related('semester').all().order_by('semester__number'):
+        capacity_rows.append({
+            'Semester': sc.semester.number,
+            'StudentCount': sc.student_count,
+        })
+    capacity_df = pd.DataFrame(capacity_rows, columns=['Semester', 'StudentCount']) if capacity_rows else pd.DataFrame(columns=['Semester', 'StudentCount'])
+    
+    # 3. Export Synergy cohort (timetable slots as fixed placements)
     # Build a mapping of timeslot_id to slot_position for each day
-    # Separate numbering: Theory slots 1-7, Lab slots 1L-4L
     timeslot_to_position = {}
-    
-    for day_idx in range(6):  # 0=Mon through 5=Sat
-        # Get theory timeslots for this day, ordered by start time
+    for day_idx in range(6):
         theory_timeslots = TimeSlot.objects.filter(day=day_idx, slot_type='theory').order_by('start_time', 'end_time')
         for position, ts in enumerate(theory_timeslots, start=1):
             timeslot_to_position[ts.id] = str(position)
-        
-        # Get lab timeslots for this day, ordered by start time
         lab_timeslots = TimeSlot.objects.filter(day=day_idx, slot_type='lab').order_by('start_time', 'end_time')
         for position, ts in enumerate(lab_timeslots, start=1):
             timeslot_to_position[ts.id] = f"{position}L"
     
     # Group timetable slots by (semester, subject, section)
-    # Key: (semester_number, subject_code, subject_name, section_name)
-    # Value: list of {day_index, timeslot_id, room_name}
     grouped = defaultdict(list)
-    
     for tt in (
         TimetableSlot.objects
         .select_related("section", "section__semester", "subject", "room", "timeslot")
@@ -171,25 +195,18 @@ def export_timetable_synergy_csv() -> bytes:
             'room': tt.room.name,
         })
     
-    # Build CSV rows
-    csv_rows = []
-    day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-    
+    # Build Synergy CSV rows
+    synergy_rows = []
     for (semester, course_code, course_name, section), slots in sorted(grouped.items()):
-        # Initialize day slots dictionary
-        day_slots = {day_idx: '' for day_idx in range(6)}  # 0=Mon, 1=Tue, ..., 5=Sat
+        day_slots = {day_idx: '' for day_idx in range(6)}
         cohort_room = ''
         
-        # Fill in the day slots with slot positions (not IDs)
         for slot in slots:
             day_idx = slot['day']
             slot_id = slot['slot_id']
-            slot_position = timeslot_to_position.get(slot_id, slot_id)  # Fallback to ID if not found
-            
-            # If multiple slots on same day, we'll just use the first one (or could concatenate)
+            slot_position = timeslot_to_position.get(slot_id, slot_id)
             if day_slots[day_idx] == '':
                 day_slots[day_idx] = str(slot_position)
-            # Store the first room we encounter (could be improved)
             if cohort_room == '':
                 cohort_room = slot['room']
         
@@ -198,23 +215,28 @@ def export_timetable_synergy_csv() -> bytes:
             'CourseCode': course_code,
             'CourseName': course_name,
             'Section': section,
-            'Capacity': 50,  # Default capacity
+            'Capacity': 50,
             'Mon': day_slots[0],
             'Tue': day_slots[1],
             'Wed': day_slots[2],
             'Thu': day_slots[3],
             'Fri': day_slots[4],
             'Sat': day_slots[5],
-            'CohortRoom': cohort_room,
         }
-        csv_rows.append(row)
+        synergy_rows.append(row)
     
-    # Write CSV to bytes
-    output = StringIO()
-    fieldnames = ['CohortSemester', 'CourseCode', 'CourseName', 'Section', 'Capacity', 
-                  'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'CohortRoom']
-    writer = csv.DictWriter(output, fieldnames=fieldnames)
-    writer.writeheader()
-    writer.writerows(csv_rows)
+    synergy_df = pd.DataFrame(synergy_rows, columns=['CohortSemester', 'CourseCode', 'CourseName', 'Section', 'Capacity', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) if synergy_rows else pd.DataFrame(columns=['CohortSemester', 'CourseCode', 'CourseName', 'Section', 'Capacity', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'])
     
-    return output.getvalue().encode('utf-8')
+    # Write as Excel workbook with multiple sheets for clarity and round-trip compatibility
+    bio = BytesIO()
+    with pd.ExcelWriter(bio, engine="openpyxl") as writer:
+        roadmap_df.to_excel(writer, sheet_name="Roadmap", index=False)
+        capacity_df.to_excel(writer, sheet_name="StudentCapacity", index=False)
+        synergy_df.to_excel(writer, sheet_name="SynergyCohort", index=False)
+    
+    return bio.getvalue()
+
+
+def export_timetable_synergy_csv() -> bytes:
+    """Backward-compatible alias for the Synergy workbook export."""
+    return export_timetable_synergy_xlsx()

@@ -31,6 +31,8 @@ interface PlanSummary {
   special_lab_capacities: Record<string, number>;
   total_special_lab_cap: number;
   needed: { theory: number; lab: number; special_lab: Record<string, number> };
+  baseline_needed?: { theory: number; lab: number; special_lab: Record<string, number> };
+  cohort_reserved?: { theory: number; lab: number; special_lab: Record<string, number> };
   per_room_capacity: { theory: number; lab: number };
   min_rooms_suggestion: { theory: number; lab: number };
 }
@@ -122,9 +124,12 @@ const Planner: React.FC<PlannerProps> = ({ refreshToken = 0 }) => {
   };
 
   useEffect(() => { if (semesters.length) { fetchSummary(); } }, [semesters]);
+  useEffect(() => { if (semesters.length) { fetchSummary(); } }, [selected, enableCohort, includeExisting]);
 
   const theoryRoomList = useMemo(() => Object.entries(summary?.free_theory_per_room || {}).sort((a,b)=>a[0].localeCompare(b[0])), [summary]);
   const labRoomList = useMemo(() => Object.entries(summary?.free_lab_per_room || {}).sort((a,b)=>a[0].localeCompare(b[0])), [summary]);
+  const displayedNeeded = enableCohort && summary?.baseline_needed ? summary.baseline_needed : summary?.needed;
+  const afterSynergyNeeded = enableCohort && summary?.baseline_needed ? summary.needed : undefined;
 
   return (
   <Card elevation={2}>
@@ -201,8 +206,8 @@ const Planner: React.FC<PlannerProps> = ({ refreshToken = 0 }) => {
         {summary && (
           <Box sx={{ mt: 2 }}>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-              <Pill label="Theory Needed" value={summary.needed.theory} />
-              <Pill label="Lab Needed" value={summary.needed.lab} />
+              <Pill label="Theory Needed" value={displayedNeeded?.theory ?? 0} />
+              <Pill label="Lab Needed" value={displayedNeeded?.lab ?? 0} />
               <Pill label="Theory Free" value={summary.free_theory_cap} />
               <Pill label="Lab Free (normal)" value={summary.free_lab_cap} />
               <Pill label="Theory Capacity/Room" value={summary.per_room_capacity.theory} />
@@ -210,6 +215,12 @@ const Planner: React.FC<PlannerProps> = ({ refreshToken = 0 }) => {
               <Pill label="Min Theory Rooms" value={summary.min_rooms_suggestion.theory} />
               <Pill label="Min Lab Rooms" value={summary.min_rooms_suggestion.lab} />
             </Stack>
+
+            {enableCohort && afterSynergyNeeded && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                After Synergy reservations: Theory {afterSynergyNeeded.theory}, Lab {afterSynergyNeeded.lab}
+              </Typography>
+            )}
 
             {Object.keys(summary.special_lab_rooms || {}).length > 0 && (
               <Box sx={{ mt: 1.5 }}>

@@ -1,0 +1,103 @@
+Subject: Request for Academic Data Files - Timetable Scheduling System Testing
+
+Dear Department Heads and Academic Coordinators,
+
+We are developing an Automated University Timetable Scheduler system and need sample academic data from each department for testing. This will help us validate the system's accuracy and ensure compatibility with your department's structure.
+
+We require three Excel files (.xlsx):
+
+================================================================================
+1. ROADMAP FILE: [Department]_Coursemap.xlsx
+================================================================================
+
+Lists all courses by semester.
+
+Columns Required:
+  • semester (1-8)
+  • course_code (e.g., CS201, ENG101)
+  • course_name (e.g., Data Structures)
+  • is_lab (Theory/Lab or TRUE/FALSE)
+  • times_needed (weekly session count, e.g., 3)
+
+Example:
+  semester | course_code | course_name          | is_lab | times_needed
+  3        | CS201       | Data Structures      | Theory | 3
+  3        | CS202       | Data Structures Lab  | Lab    | 2
+  4        | CS301       | Algorithms           | Theory | 2
+
+================================================================================
+2. ROOMS FILE: [Department]_Rooms.xlsx
+================================================================================
+
+Lists all available classrooms and labs.
+
+Columns Required:
+  • room_name (e.g., A101, CS-Lab-01)
+  • room_type (Theory or Lab)
+
+Example:
+  room_name    | room_type
+  A101         | Theory
+  A102         | Theory
+  B201         | Lab
+  B202         | Lab
+
+================================================================================
+3. STUDENT CAPACITY FILE: [Department]_StudentCapacity.xlsx
+================================================================================
+
+Specifies enrollment per semester.
+
+Columns Required:
+  • semester (1-8)
+  • student_count (total students in semester)
+
+Example:
+  semester | student_count
+  1        | 400
+  2        | 350
+  3        | 180
+  4        | 200
+
+================================================================================
+4. (OPTIONAL) TIME SLOTS FILE: [Department]_TimeSlots.xlsx
+================================================================================
+
+If your department has specific time slot preferences.
+
+Columns:
+  • day (0-5 for Mon-Sat, or day names)
+  • start (e.g., 09:00)
+  • end (e.g., 10:00)
+  • slot_type (Theory or Lab)
+
+Example:
+  day | start | end   | slot_type
+  0   | 09:00 | 10:00 | Theory
+  0   | 10:00 | 11:00 | Theory
+  1   | 09:00 | 10:45 | Lab
+
+================================================================================
+SUBMISSION INSTRUCTIONS
+================================================================================
+
+1. Prepare your data in Excel format
+2. Save files with clear naming: [DepartmentName]_Coursemap.xlsx, etc.
+3. Ensure all required columns are included
+4. Double-check for duplicate codes and consistency
+5. Email files to: [YOUR_EMAIL_ADDRESS]
+   Subject: "Timetable Scheduler - [Department Name] Test Data"
+
+Questions or need clarification? Please contact:
+  Name: [YOUR NAME]
+  Email: [YOUR_EMAIL_ADDRESS]
+  Phone: [YOUR_PHONE_NUMBER]
+
+Submission Deadline: [INSERT DATE]
+
+Thank you for your cooperation!
+
+Best regards,
+[YOUR NAME]
+[YOUR TITLE]
+[INSTITUTION NAME]

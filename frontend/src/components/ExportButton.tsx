@@ -31,18 +31,18 @@ const ExportButton: React.FC = () => {
 
   const downloadSynergy = async () => {
     try {
-      toast.message('Exporting for Synergy…', { description: 'Preparing CSV download' })
+      toast.message('Exporting for Synergy…', { description: 'Preparing Excel workbook download' })
       const res = await api.get('/export-synergy/', { responseType: 'blob' });
-      const blob = new Blob([res.data], { type: 'text/csv' });
+      const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'timetable_synergy.csv';
+      a.download = 'timetable_synergy.xlsx';
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast.success('Export complete', { description: 'Synergy CSV downloaded successfully' })
+      toast.success('Export complete', { description: 'Synergy workbook downloaded successfully' })
     } catch (err: any) {
       const msg = err?.response?.data?.error || err.message || 'Export failed'
       toast.error('Export failed', { description: msg })
@@ -58,7 +58,7 @@ const ExportButton: React.FC = () => {
             Download Excel
           </Button>
           <Button onClick={downloadSynergy} variant="outlined" size="large" startIcon={<DownloadIcon />}>
-            Download for Synergy (CSV)
+            Download for Synergy (Excel)
           </Button>
         </Stack>
       </CardContent>

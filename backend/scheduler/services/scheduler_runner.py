@@ -227,7 +227,20 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
     DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
     # Student capacities per semester
-    section_sizes = {sc.semester.number: sc.student_count for sc in StudentCapacity.objects.select_related("semester")}
+    # All semesters must have a StudentCapacity record; no silent defaults
+    section_sizes = {}
+    for sem_num in selected_semesters:
+        try:
+            sem = Semester.objects.get(number=sem_num)
+            sc = StudentCapacity.objects.get(semester=sem)
+            section_sizes[sem_num] = sc.student_count
+        except Semester.DoesNotExist:
+            raise ValueError(f"Semester {sem_num} does not exist. Please add courses for Semester {sem_num} to the Roadmap.")
+        except StudentCapacity.DoesNotExist:
+            raise ValueError(
+                f"Semester {sem_num} has no StudentCapacity defined. "
+                f"Please set the student count for Semester {sem_num} (typically in the Roadmap upload or StudentCapacity sheet)."
+            )
 
     # Courses map
     semester_courses_map = _build_semester_courses_map(selected_semesters)
@@ -236,6 +249,7 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
     cohort_map = None
     if enable_cohort:
         cohort_map = {}
+        cohort_grouped = {}
         from ..models import CohortCourse
         for cc in CohortCourse.objects.select_related("subject", "fixed_timeslot", "semester"):
             # Convert to solver structure: key (sem, code) -> list of dicts
@@ -243,15 +257,23 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
             # determine theory or lab slot index
             if cc.fixed_timeslot.slot_type == "theory":
                 slot_idx = theory_index_map[(cc.fixed_timeslot.start_time, cc.fixed_timeslot.end_time)]
-                is_lab = False
             else:
                 slot_idx = lab_index_map[(cc.fixed_timeslot.start_time, cc.fixed_timeslot.end_time)]
-                is_lab = True
-            cohort_map.setdefault((cc.semester.number, cc.subject.code), []).append({
-                "cohort_section": cc.section_label,
-                "capacity": cc.capacity,
-                # solver expects (day_name, slot_idx) tuples
-                "day_time_list": [(day_name, slot_idx)],
+            group_key = (cc.semester.number, cc.subject.code, cc.section_label)
+            if group_key not in cohort_grouped:
+                cohort_grouped[group_key] = {
+                    "cohort_section": cc.section_label,
+                    "capacity": cc.capacity,
+                    "day_time_set": set(),
+                }
+            cohort_grouped[group_key]["day_time_set"].add((day_name, slot_idx))
+
+        for (sem_num, course_code, _section_label), grouped in cohort_grouped.items():
+            day_time_list = sorted(grouped["day_time_set"], key=lambda x: (DAYS.index(x[0]), x[1]))
+            cohort_map.setdefault((sem_num, course_code), []).append({
+                "cohort_section": grouped["cohort_section"],
+                "capacity": grouped["capacity"],
+                "day_time_list": day_time_list,
             })
 
     special_lab_rooms = _build_special_lab_rooms()
@@ -322,9 +344,38 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
         enable_cohort=enable_cohort,
         constraints=constraints,
     )
+    used_cohort_fallback = False
+
+    if out is None and enable_cohort:
+        # Graceful fallback: Synergy-fixed reservations can be internally conflicting.
+        # Retry without cohort locks so users still get a workable timetable.
+        out = schedule_timetable(
+            selected_semesters=selected_semesters,
+            semester_courses_map=semester_courses_map,
+            section_sizes=section_sizes,
+            usage_data=usage_data,
+            DAYS=DAYS,
+            THEORY_TIMESLOTS=THEORY_TIMESLOTS,
+            TIMESLOT_LABELS=TIMESLOT_LABELS,
+            LAB_SLOTS=LAB_SLOTS,
+            LAB_SLOT_LABELS=LAB_SLOT_LABELS,
+            LAB_OVERLAP_MAP=LAB_OVERLAP_MAP,
+            theory_rooms=theory_rooms,
+            lab_rooms=lab_rooms,
+            special_lab_rooms=special_lab_rooms,
+            section_size=section_size,
+            program_code=program_code,
+            cohort_map=None,
+            enable_cohort=False,
+            constraints=constraints,
+        )
+        used_cohort_fallback = out is not None
 
     if out is None:
-        return {"status": "infeasible"}
+        return {
+            "status": "infeasible",
+            "message": "No feasible schedule found for the selected semesters and constraints. Try fewer semesters or relax constraints.",
+        }
 
     schedule_map, semester_sections_map, new_allocations = out
 
@@ -375,12 +426,40 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
                 continue
 
             room = room_by_name.get(room_name)
+            is_cohort_entry = cohort_sec is not None
+            if not room and is_cohort_entry:
+                inferred_room_type = "lab" if subject.is_lab else "theory"
+                room, _ = Room.objects.get_or_create(
+                    name=room_name,
+                    defaults={"room_type": inferred_room_type, "capacity": 50},
+                )
+                room_by_name[room.name] = room
             if not room:
                 continue
 
             day_idx = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].index(day_name)
-            slot_type = "lab" if room.room_type == "lab" else "theory"
-            ts = ts_index.get((day_idx, slot_idx, slot_type))
+            ts = None
+            if is_cohort_entry:
+                candidate_slots = TimeSlot.objects.filter(
+                    cohortcourse__semester=section.semester,
+                    cohortcourse__subject=subject,
+                    cohortcourse__section_label=cohort_sec,
+                    cohortcourse__fixed_day=day_idx,
+                ).distinct()
+                for candidate in candidate_slots:
+                    if candidate.slot_type == "theory":
+                        candidate_idx = theory_index_map.get((candidate.start_time, candidate.end_time))
+                    else:
+                        candidate_idx = lab_index_map.get((candidate.start_time, candidate.end_time))
+                    if candidate_idx == slot_idx:
+                        ts = candidate
+                        break
+                if not ts:
+                    ts = candidate_slots.order_by("id").first()
+
+            if not ts:
+                slot_type = "lab" if room.room_type == "lab" else "theory"
+                ts = ts_index.get((day_idx, slot_idx, slot_type))
             if not ts:
                 continue
 
@@ -406,7 +485,12 @@ def run_main_schedule(selected_semesters: List[int] | None, section_size: int = 
         },
     )
 
-    return {"status": "ok", "created": created, "hash": input_hash}
+    result = {"status": "ok", "created": created, "hash": input_hash}
+    if used_cohort_fallback:
+        result["status"] = "ok"
+        result["message"] = "Synergy reservations were infeasible; timetable was generated without applying cohort-fixed slots."
+        result["cohort_fallback"] = True
+    return result
 
 
 def run_electives(theory_needed: int = 2, lab_needed: int = 1, clear_existing: bool = True):

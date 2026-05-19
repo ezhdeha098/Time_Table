@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, viewsets
 import threading
+import traceback
 from .serializers import (
     ExcelUploadSerializer,
     SemesterSerializer,
@@ -42,7 +43,7 @@ from .models import (
 )
 from .services.excel_importer import ExcelImporter, ExcelImportError
 from .services.scheduler_runner import run_main_schedule, run_electives
-from .services.exporter import export_timetable_xlsx, export_timetable_synergy_csv
+from .services.exporter import export_timetable_xlsx, export_timetable_synergy_xlsx
 from django.http import HttpResponse
 
 # Global scheduler status tracker
@@ -50,6 +51,10 @@ _scheduler_status = {
     'is_running': False,
     'type': None,  # 'main' or 'electives'
     'start_time': None,
+    'last_result': None,
+    'last_error': None,
+    'last_error_type': None,
+    'last_traceback': None,
 }
 _scheduler_lock = threading.Lock()
 
@@ -151,6 +156,10 @@ class RunScheduleView(APIView):
             _scheduler_status['type'] = 'main'
             from datetime import datetime
             _scheduler_status['start_time'] = datetime.now().isoformat()
+            _scheduler_status['last_result'] = None
+            _scheduler_status['last_error'] = None
+            _scheduler_status['last_error_type'] = None
+            _scheduler_status['last_traceback'] = None
         
         try:
             serializer = RunScheduleRequestSerializer(data=request.data)
@@ -158,31 +167,39 @@ class RunScheduleView(APIView):
 
             data = serializer.validated_data
             
-            def run_in_background():
-                global _scheduler_status
-                try:
-                    run_main_schedule(
-                        selected_semesters=data.get("selected_semesters"),
-                        section_size=data.get("section_size", 50),
-                        program_code=data.get("program_code", "A"),
-                        enable_cohort=data.get("enable_cohort", False),
-                        clear_existing=data.get("clear_existing", True),
-                        constraints=data.get("constraints"),
-                    )
-                finally:
-                    with _scheduler_lock:
-                        _scheduler_status['is_running'] = False
-                        _scheduler_status['type'] = None
-                        _scheduler_status['start_time'] = None
-            
-            # Start background thread
-            thread = threading.Thread(target=run_in_background, daemon=True)
-            thread.start()
-            
-            return Response({
-                'status': 'started',
-                'message': 'Schedule generation started in background'
-            }, status=status.HTTP_202_ACCEPTED)
+            try:
+                # Run scheduler synchronously to be Cloud Run friendly.
+                result = run_main_schedule(
+                    selected_semesters=data.get("selected_semesters"),
+                    section_size=data.get("section_size", 50),
+                    program_code=data.get("program_code", "A"),
+                    enable_cohort=data.get("enable_cohort", False),
+                    clear_existing=data.get("clear_existing", True),
+                    constraints=data.get("constraints"),
+                )
+                with _scheduler_lock:
+                    _scheduler_status['last_result'] = result
+                    _scheduler_status['last_error'] = None
+                    _scheduler_status['last_error_type'] = None
+                    _scheduler_status['last_traceback'] = None
+                    _scheduler_status['is_running'] = False
+                    _scheduler_status['type'] = None
+                    _scheduler_status['start_time'] = None
+
+                return Response({
+                    'status': 'finished',
+                    'message': 'Schedule generation completed',
+                    'result': result,
+                }, status=status.HTTP_200_OK)
+            except Exception as e:
+                with _scheduler_lock:
+                    _scheduler_status['last_error'] = str(e)
+                    _scheduler_status['last_error_type'] = type(e).__name__
+                    _scheduler_status['last_traceback'] = traceback.format_exc()
+                    _scheduler_status['is_running'] = False
+                    _scheduler_status['type'] = None
+                    _scheduler_status['start_time'] = None
+                return Response({'error': str(e)}, status=500)
         except Exception as e:
             # If error before thread starts, reset status
             with _scheduler_lock:
@@ -209,34 +226,46 @@ class RunElectivesView(APIView):
             _scheduler_status['type'] = 'electives'
             from datetime import datetime
             _scheduler_status['start_time'] = datetime.now().isoformat()
+            _scheduler_status['last_result'] = None
+            _scheduler_status['last_error'] = None
+            _scheduler_status['last_error_type'] = None
+            _scheduler_status['last_traceback'] = None
         
         try:
             serializer = RunElectivesRequestSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             data = serializer.validated_data
             
-            def run_in_background():
-                global _scheduler_status
-                try:
-                    run_electives(
-                        theory_needed=data.get("theory_needed", 2),
-                        lab_needed=data.get("lab_needed", 1),
-                        clear_existing=data.get("clear_existing", True),
-                    )
-                finally:
-                    with _scheduler_lock:
-                        _scheduler_status['is_running'] = False
-                        _scheduler_status['type'] = None
-                        _scheduler_status['start_time'] = None
-            
-            # Start background thread
-            thread = threading.Thread(target=run_in_background, daemon=True)
-            thread.start()
-            
-            return Response({
-                'status': 'started',
-                'message': 'Electives generation started in background'
-            }, status=status.HTTP_202_ACCEPTED)
+            try:
+                # Run electives synchronously to be Cloud Run friendly
+                result = run_electives(
+                    theory_needed=data.get("theory_needed", 2),
+                    lab_needed=data.get("lab_needed", 1),
+                    clear_existing=data.get("clear_existing", True),
+                )
+                with _scheduler_lock:
+                    _scheduler_status['last_result'] = result
+                    _scheduler_status['last_error'] = None
+                    _scheduler_status['last_error_type'] = None
+                    _scheduler_status['last_traceback'] = None
+                    _scheduler_status['is_running'] = False
+                    _scheduler_status['type'] = None
+                    _scheduler_status['start_time'] = None
+
+                return Response({
+                    'status': 'finished',
+                    'message': 'Electives generation completed',
+                    'result': result,
+                }, status=status.HTTP_200_OK)
+            except Exception as e:
+                with _scheduler_lock:
+                    _scheduler_status['last_error'] = str(e)
+                    _scheduler_status['last_error_type'] = type(e).__name__
+                    _scheduler_status['last_traceback'] = traceback.format_exc()
+                    _scheduler_status['is_running'] = False
+                    _scheduler_status['type'] = None
+                    _scheduler_status['start_time'] = None
+                return Response({'error': str(e)}, status=500)
         except Exception as e:
             # If error before thread starts, reset status
             with _scheduler_lock:
@@ -255,11 +284,14 @@ class ExportTimetableView(APIView):
 
 
 class ExportSynergyCSVView(APIView):
-    """Export timetable in cohort CSV format for Synergy re-import."""
+    """Export timetable in a Synergy-compatible Excel workbook."""
     def get(self, request):
-        content = export_timetable_synergy_csv()
-        resp = HttpResponse(content, content_type="text/csv")
-        resp["Content-Disposition"] = 'attachment; filename="timetable_synergy.csv"'
+        content = export_timetable_synergy_xlsx()
+        resp = HttpResponse(
+            content,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp["Content-Disposition"] = 'attachment; filename="timetable_synergy.xlsx"'
         return resp
 
 
@@ -369,21 +401,44 @@ class PlanSummaryView(APIView):
             for cc in CohortCourse.objects.select_related("subject", "semester"):
                 cohort_present.add((cc.semester.number, cc.subject.code))
 
-        total_needed_theory_slots = 0
-        total_needed_lab_slots = 0
+        baseline_needed_theory_slots = 0
+        baseline_needed_lab_slots = 0
+        baseline_needed_special_lab = {}
+
+        remaining_needed_theory_slots = 0
+        remaining_needed_lab_slots = 0
         special_lab_needed = {}
+        cohort_reserved_theory_slots = 0
+        cohort_reserved_lab_slots = 0
+        cohort_reserved_special_lab = {}
 
         for sem in selected_semesters:
             for (code, name, is_lab, times_needed, _ch) in semester_courses_map.get(sem, []):
+                course_slots = times_needed * sec_count[sem]
+                if is_lab:
+                    if code in special_map:
+                        baseline_needed_special_lab[code] = baseline_needed_special_lab.get(code, 0) + course_slots
+                    else:
+                        baseline_needed_lab_slots += course_slots
+                else:
+                    baseline_needed_theory_slots += course_slots
+
                 if enable_cohort and (sem, code) in cohort_present:
+                    if is_lab:
+                        if code in special_map:
+                            cohort_reserved_special_lab[code] = cohort_reserved_special_lab.get(code, 0) + course_slots
+                        else:
+                            cohort_reserved_lab_slots += course_slots
+                    else:
+                        cohort_reserved_theory_slots += course_slots
                     continue
                 if is_lab:
                     if code in special_map:
                         special_lab_needed[code] = special_lab_needed.get(code, 0) + (times_needed * sec_count[sem])
                     else:
-                        total_needed_lab_slots += times_needed * sec_count[sem]
+                        remaining_needed_lab_slots += course_slots
                 else:
-                    total_needed_theory_slots += times_needed * sec_count[sem]
+                    remaining_needed_theory_slots += course_slots
 
         # Normal lab capacity excludes special lab rooms
         special_lab_room_names = {rn for rooms in special_map.values() for rn in rooms}
@@ -401,8 +456,8 @@ class PlanSummaryView(APIView):
         # Minimum room suggestions (simple division by per-room capacity)
         def safe_div(num, denom):
             return ceil(num / denom) if denom > 0 else 0
-        min_theory_rooms = safe_div(total_needed_theory_slots, theory_slots_per_room)
-        min_lab_rooms = safe_div(total_needed_lab_slots + sum(special_lab_needed.values()), lab_slots_per_room)
+        min_theory_rooms = safe_div(remaining_needed_theory_slots, theory_slots_per_room)
+        min_lab_rooms = safe_div(remaining_needed_lab_slots + sum(special_lab_needed.values()), lab_slots_per_room)
 
         payload = {
             "selected_semesters": selected_semesters,
@@ -416,9 +471,19 @@ class PlanSummaryView(APIView):
             "special_lab_capacities": special_lab_capacities,
             "total_special_lab_cap": total_special_lab_cap,
             "needed": {
-                "theory": total_needed_theory_slots,
-                "lab": total_needed_lab_slots,
+                "theory": remaining_needed_theory_slots,
+                "lab": remaining_needed_lab_slots,
                 "special_lab": special_lab_needed,
+            },
+            "baseline_needed": {
+                "theory": baseline_needed_theory_slots,
+                "lab": baseline_needed_lab_slots,
+                "special_lab": baseline_needed_special_lab,
+            },
+            "cohort_reserved": {
+                "theory": cohort_reserved_theory_slots,
+                "lab": cohort_reserved_lab_slots,
+                "special_lab": cohort_reserved_special_lab,
             },
             "per_room_capacity": {
                 "theory": theory_slots_per_room,

@@ -12,6 +12,7 @@ from .optimization_utils import (
     estimate_problem_size
 )
 import time
+import copy
 from typing import Dict, List, Tuple, Optional
 
 
@@ -65,7 +66,7 @@ def schedule_hierarchical(
     combined_schedule_map = {}
     combined_sections_map = {}
     all_allocations = []
-    current_usage = usage_data.copy()
+    current_usage = copy.deepcopy(usage_data)
     
     # Sort semesters
     sorted_semesters = sorted(
@@ -101,28 +102,36 @@ def schedule_hierarchical(
             'log_search_progress': log_progress
         })
         
-        # Schedule this one semester
-        result = schedule_timetable(
-            selected_semesters=[semester],  # Only this semester!
-            semester_courses_map=semester_courses_map,
-            section_sizes=section_sizes,
-            usage_data=current_usage,
-            DAYS=DAYS,
-            THEORY_TIMESLOTS=THEORY_TIMESLOTS,
-            TIMESLOT_LABELS=TIMESLOT_LABELS,
-            LAB_SLOTS=LAB_SLOTS,
-            LAB_SLOT_LABELS=LAB_SLOT_LABELS,
-            LAB_OVERLAP_MAP=LAB_OVERLAP_MAP,
-            theory_rooms=theory_rooms,
-            lab_rooms=lab_rooms,
-            special_lab_rooms=special_lab_rooms,
-            section_size=section_size,
-            program_code=program_code,
-            cohort_map=cohort_map,
-            enable_cohort=enable_cohort,
-            constraints=semester_constraints
-        )
-        
+        # Schedule this one semester (catch exceptions as failures)
+        try:
+            result = schedule_timetable(
+                selected_semesters=[semester],  # Only this semester!
+                semester_courses_map=semester_courses_map,
+                section_sizes=section_sizes,
+                usage_data=current_usage,
+                DAYS=DAYS,
+                THEORY_TIMESLOTS=THEORY_TIMESLOTS,
+                TIMESLOT_LABELS=TIMESLOT_LABELS,
+                LAB_SLOTS=LAB_SLOTS,
+                LAB_SLOT_LABELS=LAB_SLOT_LABELS,
+                LAB_OVERLAP_MAP=LAB_OVERLAP_MAP,
+                theory_rooms=theory_rooms,
+                lab_rooms=lab_rooms,
+                special_lab_rooms=special_lab_rooms,
+                section_size=section_size,
+                program_code=program_code,
+                cohort_map=cohort_map,
+                enable_cohort=enable_cohort,
+                constraints=semester_constraints
+            )
+        except Exception as e:
+            solve_time = time.time() - start_time
+            if tracker:
+                tracker.complete_semester(semester, False, solve_time)
+                tracker.summary()
+            print(f"\n❌ ERROR scheduling semester {semester}: {e}")
+            return None
+
         solve_time = time.time() - start_time
         
         if result is None:
