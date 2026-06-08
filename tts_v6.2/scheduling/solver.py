@@ -112,6 +112,19 @@ def schedule_timetable(
         semester_sections_map2[sem] = secs
         all_sections.extend(secs)
 
+    # Derive per-section student counts for capacity-aware cohort constraints.
+    section_student_counts = {}
+    for sem in selected_semesters:
+        total_students = int(section_sizes.get(sem, 0))
+        remaining = total_students
+        for sec in semester_sections_map2.get(sem, []):
+            if total_students <= 0:
+                size = int(section_size)
+            else:
+                size = min(int(section_size), max(remaining, 0))
+            section_student_counts[sec] = size
+            remaining = max(0, remaining - size)
+
     model = cp_model.CpModel()
 
     # Identify which (sem, code) are cohort
@@ -352,7 +365,7 @@ def schedule_timetable(
                 csec_name = csec_data["cohort_section"]
                 ccap = csec_data["capacity"]
                 usage_expr = [
-                    assigned_cohort_sec[(normal_sec, ccode, csec_name)] * section_size
+                    assigned_cohort_sec[(normal_sec, ccode, csec_name)] * section_student_counts.get(normal_sec, section_size)
                     for normal_sec in semester_sections_map2[csem]
                     if (normal_sec, ccode, csec_name) in assigned_cohort_sec
                 ]

@@ -17,10 +17,11 @@ import DescriptionIcon from '@mui/icons-material/Description'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 
 interface UploadExcelProps {
-  refreshToken?: number;
+  resetToken?: number;
+  onUploaded?: () => void;
 }
 
-const UploadExcel: React.FC<UploadExcelProps> = ({ refreshToken = 0 }) => {
+const UploadExcel: React.FC<UploadExcelProps> = ({ resetToken = 0, onUploaded }) => {
   const [mainFile, setMainFile] = useState<File | null>(null);
   const [cohortFile, setCohortFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number>(0);
@@ -33,7 +34,7 @@ const UploadExcel: React.FC<UploadExcelProps> = ({ refreshToken = 0 }) => {
     setProgress(0);
     setMessage('');
     setUploading(false);
-  }, [refreshToken]);
+  }, [resetToken]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,6 +59,7 @@ const UploadExcel: React.FC<UploadExcelProps> = ({ refreshToken = 0 }) => {
   const okMsg = res.data?.message || 'Upload succeeded.'
   toast.success(okMsg, { description: 'Data imported successfully. You can now run the scheduler.' })
       setMessage(okMsg);
+      onUploaded?.();
     } catch (err: any) {
   const msg = err?.response?.data?.error || err.message || 'Upload failed';
   toast.error('Upload failed', { description: msg })

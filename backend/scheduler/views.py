@@ -299,6 +299,8 @@ class ClearAllView(APIView):
     """Clear all data from the database to start fresh."""
     def post(self, request):
         try:
+            global _scheduler_status
+
             # Delete in proper order to avoid foreign key constraints
             TimetableSlot.objects.all().delete()
             ElectiveSlot.objects.all().delete()
@@ -316,6 +318,15 @@ class ClearAllView(APIView):
             TimeSlot.objects.all().delete()
             SpecialLab.objects.all().delete()
             ScheduleRun.objects.all().delete()
+
+            with _scheduler_lock:
+                _scheduler_status['is_running'] = False
+                _scheduler_status['type'] = None
+                _scheduler_status['start_time'] = None
+                _scheduler_status['last_result'] = None
+                _scheduler_status['last_error'] = None
+                _scheduler_status['last_error_type'] = None
+                _scheduler_status['last_traceback'] = None
             
             return Response({"message": "All data cleared successfully"})
         except Exception as e:

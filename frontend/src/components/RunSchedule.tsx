@@ -38,15 +38,12 @@ const RunSchedule: React.FC<RunScheduleProps> = ({ refreshToken = 0 }) => {
       } catch {
         setSemesters([]);
         setSelectedSemesters([]);
+      } finally {
+        setEnableCohort(false);
+        setMessage('');
+        setRunning(false);
       }
     })();
-  }, []);
-
-  useEffect(() => {
-    setEnableCohort(false);
-    setSelectedSemesters(semesters);
-    setMessage('');
-    setRunning(false);
   }, [refreshToken]);
 
   const run = async () => {

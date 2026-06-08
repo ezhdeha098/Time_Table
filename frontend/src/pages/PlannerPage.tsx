@@ -11,14 +11,16 @@ import DeleteSweepIcon from '@mui/icons-material/DeleteSweep'
 export default function PlannerPage() {
   const [clearDialogOpen, setClearDialogOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
-  const [refreshToken, setRefreshToken] = useState(0)
+  const [dataVersion, setDataVersion] = useState(0)
+  const [resetVersion, setResetVersion] = useState(0)
 
   const handleClearAll = async () => {
     setClearing(true)
     try {
       await api.post('/clear-all/')
       toast.success('All data cleared', { description: 'Database has been reset successfully.' })
-      setRefreshToken((prev) => prev + 1)
+      setDataVersion((prev) => prev + 1)
+      setResetVersion((prev) => prev + 1)
       setClearDialogOpen(false)
     } catch (err: any) {
       const msg = err?.response?.data?.error || err.message || 'Clear failed'
@@ -48,9 +50,12 @@ export default function PlannerPage() {
       <Grid container spacing={3}>
         <Grid item xs={12} lg={12}>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <UploadExcel refreshToken={refreshToken} />
-            <RunSchedule refreshToken={refreshToken} />
-            <Planner refreshToken={refreshToken} />
+            <UploadExcel
+              resetToken={resetVersion}
+              onUploaded={() => setDataVersion((prev) => prev + 1)}
+            />
+            <RunSchedule refreshToken={dataVersion} />
+            <Planner refreshToken={dataVersion} />
           </Box>
         </Grid>
       </Grid>
