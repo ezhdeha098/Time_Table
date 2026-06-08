@@ -77,7 +77,7 @@ const UploadExcel: React.FC<UploadExcelProps> = ({ resetToken = 0, onUploaded })
             <Box sx={{ p: 1, borderRadius: 2, bgcolor: 'primary.main', color: '#fff', display: 'inline-flex' }}>
               <UploadIcon fontSize="small" />
             </Box>
-            <Typography variant="subtitle1" fontWeight={700}>Upload Excel Files</Typography>
+            <Typography variant="subtitle1" fontWeight={700}>Upload Excel Files LaLaLA</Typography>
           </Box>
         }
         subheader={<Typography variant="caption" color="text.secondary">Import your timetable data to begin scheduling</Typography>}
